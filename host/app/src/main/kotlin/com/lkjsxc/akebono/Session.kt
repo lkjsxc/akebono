@@ -153,7 +153,7 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
                         if (!live) return@post
                         val kind = message.optString("k")
                         if (kind == "timing") {
-                            timing(message.optInt("seq"))
+                            timing(message.optInt("seq"), received)
                             return@post
                         }
                         if (kind == "d" && MediaTiming.testing) {
@@ -176,17 +176,20 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
         override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {}
     }
 
+    private val timingOrigin = System.nanoTime()
     private var collecting = false
 
-    private fun timing(seq: Int) {
+    private fun timing(seq: Int, received: Long) {
         if (!MediaTiming.testing || collecting) return
         collecting = true
-        val reply = JSONObject().put("k", "timing").put("seq", seq).put("tap", MediaTiming.sample(this))
+        val reply = JSONObject().put("k", "timing").put("seq", seq).put("tap", MediaTiming.sample(this, timingOrigin))
+            .put("enteredMs", (received - timingOrigin) / 1e6)
         connection?.getStats { stats ->
             val video = MediaTiming.outbound(stats)
             host.post {
                 collecting = false
-                if (live && MediaTiming.testing) tell(reply.put("video", video))
+                if (live && MediaTiming.testing) tell(reply.put("video", video)
+                    .put("leftMs", (System.nanoTime() - timingOrigin) / 1e6))
             }
         }
     }

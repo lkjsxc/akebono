@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { intervals, hostTiming } from '../server/web/timing.js';
+import { intervals, hostTiming, splitInput } from '../server/web/timing.js';
 
 test('use interval deltas and the matching packet, frame or jitter count', () => {
   const start = {
@@ -25,4 +25,10 @@ test('a late timing reply cannot substitute for the next one', async () => {
     }
   } };
   assert.deepEqual(await hostTiming(link, 2), { k: 'timing', seq: 2 });
+});
+
+test('estimate one-way input delay from the best complete probe', () => {
+  const taps = [{ start: 100, receivedMs: 121 }, { start: 300 }];
+  assert.equal(splitInput(taps, [null, { offset: 15, rtt: 20 }, { offset: 19, rtt: 3 }]), 3);
+  assert.deepEqual(taps, [{ toHostMs: 2 }, {}]);
 });

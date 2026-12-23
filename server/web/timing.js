@@ -1,9 +1,15 @@
 // Query only after the picture changes, so collecting stats is off the input path.
 export function hostTiming(link, seq) {
   return new Promise(resolve => {
+    const sent = performance.now();
     const finish = data => {
       clearTimeout(timeout);
       link.act.removeEventListener('message', receive);
+      if (data && Number.isFinite(data.leftMs)) {
+        const now = performance.now();
+        data.rtt = now - sent - (data.leftMs - data.enteredMs);
+        data.offset = (data.enteredMs - sent + data.leftMs - now) / 2;
+      }
       resolve(data);
     };
     const receive = event => {
@@ -47,4 +53,18 @@ export function intervals(start, end) {
     decodeMs: viewer('totalDecodeTime', 'framesDecoded'),
     receiveToDecodedMs: viewer('totalProcessingDelay', 'framesDecoded'),
   };
+}
+
+// A short run can use its least delayed round trip to estimate the clock
+// difference. One-way delay still has up to half that RTT of uncertainty.
+export function splitInput(taps, probes) {
+  const best = probes.filter(p => p?.rtt >= 0).sort((a, b) => a.rtt - b.rtt)[0];
+  for (const tap of taps) {
+    if (best && Number.isFinite(tap.receivedMs)) {
+      tap.toHostMs = Math.round((tap.receivedMs - best.offset - tap.start) * 10) / 10;
+    }
+    delete tap.receivedMs;
+    delete tap.start;
+  }
+  return best && Math.round(best.rtt * 10) / 10;
 }

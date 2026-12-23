@@ -44,9 +44,9 @@ object MediaTiming {
         if (drawn != 0L && captured == 0L) captured = System.nanoTime()
     }
 
-    @Synchronized fun sample(session: Any): JSONObject? {
+    @Synchronized fun sample(session: Any, origin: Long): JSONObject? {
         if (session !== owner || captured == 0L) return null
-        return JSONObject().put("i", id)
+        return JSONObject().put("i", id).put("receivedMs", (received - origin) / 1e6)
             .put("inputMs", (touched - received) / 1e6)
             .put("drawMs", (drawn - touched) / 1e6)
             .put("firstCaptureMs", (captured - drawn) / 1e6)
