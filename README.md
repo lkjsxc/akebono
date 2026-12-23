@@ -5,15 +5,15 @@ See and control your Android device from a browser, on any network. The Android 
 **Status: early.** Pairing, picture, sound, touch and typing run end to end on an Android 17 emulator. Nothing has been tried on a phone yet, so
 its hardware encoder, battery use and heat are unknown.
 
-From a touch in the browser to the changed picture there, 60 touches each, with a browser in a GitHub data centre and the emulator (software
-encoding, 720 × 1600) at home in Japan, on 24 December 2026:
+From a touch in the browser to the changed picture there, 60 touches each, with a browser in a GitHub data centre in Canada and the emulator
+(software encoding, 720 × 1600) in Japan, version 0.3, on 24 December 2026:
 
 | Path | Network round trip | Median | Worst |
 | --- | --- | --- | --- |
-| Direct | 146 ms | 207 ms | 229 ms |
-| Through the relay | 163 ms | 348 ms | 1138 ms |
+| Direct | 177 ms | 242 ms | 264 ms |
+| Through the relay | 178 ms | 265 ms | 355 ms |
 
-The relayed path started slowly and settled near 260 ms.
+One run each. An earlier run of version 0.2 reached 1138 ms at worst through the relay.
 
 There is no ready-made download: build the app and run the server yourself, as below.
 
