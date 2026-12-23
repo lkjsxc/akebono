@@ -1,13 +1,13 @@
 #!/bin/bash
-# Copies the working tree to the build machine named by AKEBONO_BUILD_HOST and runs the bash script on stdin
-# there at low priority. Any login shell will do. The script
+# Mirrors the working tree to the build machine named by AKEBONO_BUILD_HOST and runs the bash script on stdin
+# there at low priority. Files deleted here are deleted there; build output stays. Any login shell will do. The script
 # runs from a file so that a command such as adb shell cannot swallow the rest.
 set -euo pipefail
 : "${AKEBONO_BUILD_HOST:?name an SSH host with the toolchain}"
 cd "$(dirname "$0")/.."
 root=akebono-build
 tar -cz --exclude=.git --exclude=build --exclude=.gradle . |
-  timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=8 "$AKEBONO_BUILD_HOST" "mkdir -p $root/src; tar -xz -C $root/src"
+  timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=8 "$AKEBONO_BUILD_HOST" "mkdir -p $root/src; find $root/src -type d '(' -name build -o -name .gradle ')' -prune -o -type f -exec rm '{}' +; tar -xz -C $root/src"
 {
   cat <<'PRELUDE'
 R=$HOME/akebono-build
