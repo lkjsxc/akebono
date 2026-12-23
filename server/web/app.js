@@ -7,10 +7,10 @@ const query = new URLSearchParams(location.search);
 let link, retry, attempt = 0, state = {}, current;
 
 for (const button of $('dock').querySelectorAll('button')) {
-  button.querySelector('span').textContent = words[button.dataset.do];
+  button.title = button.querySelector('span').textContent = words[button.dataset.do];
 }
 
-function door(name, rise, { action, run, devices = [] } = {}) {
+function door(name, rise, { action, run, quiet, devices = [], steps = [] } = {}) {
   $('door').hidden = false;
   $('stage').hidden = true;
   $('title').textContent = words[name] ?? words[`${name}Title`];
@@ -18,8 +18,11 @@ function door(name, rise, { action, run, devices = [] } = {}) {
   $('sky').style.setProperty('--rise', rise);
   $('action').hidden = !action;
   $('action').textContent = action ?? '';
+  $('action').className = quiet ? 'quiet' : '';
   $('action').onclick = run;
   $('devices').replaceChildren(...devices);
+  $('steps').hidden = !steps.length;
+  $('steps').replaceChildren(...steps.map(step => Object.assign(document.createElement('li'), { textContent: step })));
 }
 
 async function list() {
@@ -29,7 +32,7 @@ async function list() {
   const label = host => host.name || words.device;
   // A device names itself, so two of one name are told apart by their addresses.
   const twice = host => known.some(other => other !== host && label(other) === label(host));
-  if (!known.length) return door('start', .12);
+  if (!known.length) return door('start', .12, { steps: words.steps, action: words.source, run: () => open('https://github.com/lkjsxc/akebono', '_blank', 'noopener') });
   door('list', .5, { devices: known.map(host => {
     const row = document.createElement('li'), go = document.createElement('button'), forget = document.createElement('button');
     go.className = 'go';
@@ -48,10 +51,11 @@ function connect(host, secret) {
   link?.close('replaced');
   current = host;
   history.replaceState(null, '', `${location.pathname}${location.search}#${host}`);
-  if ($('stage').hidden && !attempt) door('connecting', .3);
+  const cancel = { action: words.cancel, quiet: true, run: () => link.close('left') };
+  if ($('stage').hidden && !attempt) door('connecting', .3, cancel);
   const mine = link = new Link(host, secret, { relayOnly: query.get('path') === 'relay' });
   const on = (type, run) => mine.addEventListener(type, event => { if (link === mine) run(event.detail); });
-  on('wait', () => door('wait', .55));
+  on('wait', () => door('wait', .55, cancel));
   on('live', () => {
     attempt = 0;
     remember(host, {});
@@ -107,6 +111,8 @@ function place(event) {
   const scale = Math.min(box.width / w, box.height / h);
   return { x: (event.clientX - box.left - (box.width - w * scale) / 2) / (w * scale), y: (event.clientY - box.top - (box.height - h * scale) / 2) / (h * scale) };
 }
+// The buttons stand beside the picture, wherever it ends.
+video.addEventListener('resize', () => $('stage').style.setProperty('--shape', video.videoWidth / video.videoHeight));
 const round = p => ({ x: +p.x.toFixed(4), y: +p.y.toFixed(4) });
 const inside = p => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
 const held = new Map();

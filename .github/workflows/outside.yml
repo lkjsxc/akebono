@@ -22,7 +22,7 @@ jobs:
           status=0
           node tools/view.mjs "$(at measure)" profile out/direct measure 60 | tee out/direct.json
           node tools/view.mjs "$(at 'measure&path=relay')" profile out/relayed measure 60 | tee out/relayed.json
-          RECORD=out node tools/view.mjs "$(at '')" profile out/shown tour | tee out/shown.json
+          RECORD=out/frames node tools/view.mjs "$(at '')" profile out/shown tour | tee out/shown.json
           ! grep -l '"error"' out/*.json
       - uses: actions/upload-artifact@v5
         if: always()

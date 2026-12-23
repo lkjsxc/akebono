@@ -2,15 +2,35 @@
 
 See and control your Android device from a browser, on any network. The Android device is the host. No root.
 
-**Status: early.** Pairing, picture, sound, touch and typing run end to end on an Android 17 emulator, directly and through the relay, on one
-machine. Nothing has been tried on a phone or between two networks yet.
+**Status: early.** Pairing, picture, sound, touch and typing run end to end on an Android 17 emulator. Nothing has been tried on a phone yet, so
+its hardware encoder, battery use and heat are unknown.
+
+From a touch in the browser to the changed picture there, 60 touches each, with a browser in a GitHub data centre and the emulator (software
+encoding, 720 × 1600) at home in Japan, on 24 December 2026:
+
+| Path | Network round trip | Median | Worst |
+| --- | --- | --- | --- |
+| Direct | 146 ms | 207 ms | 229 ms |
+| Through the relay | 163 ms | 348 ms | 1138 ms |
+
+The relayed path started slowly and settled near 260 ms.
+
+There is no ready-made download: build the app and run the server yourself, as below.
 
 ## What Android asks
 
 Sharing the screen needs your approval on the device, again after a restart or a screen lock. Touch and typing need akebono
 switched on in Accessibility settings, once; typing needs Android 13. Gamepads are not supported. Android 11 is the minimum.
 
+## Moonlight
+
+The [Moonlight](https://moonlight-stream.org) apps can connect too, from the same network only. **That picture is not encrypted**, so it is off
+until you allow it on the device. See [docs/moonlight.md](docs/moonlight.md).
+
 ## Security
+
+This section is about viewers in a browser.
+
 
 Only paired viewers can reach the device through the server, and others only while a pairing link is out. Host and viewer hold private keys that cannot be exported, and sign every connection. Media and input are encrypted end to end
 (DTLS-SRTP); the relay carries only ciphertext. While someone is connected the device shows a notification and, with touch enabled, a red frame.

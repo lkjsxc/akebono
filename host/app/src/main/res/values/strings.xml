@@ -33,6 +33,10 @@
     <string name="viewers">Viewers</string>
     <string name="no_viewers">None yet. Pair one to begin.</string>
     <string name="seen">Last connected %1$s</string>
+    <string name="seen_now">Last connected just now</string>
+    <string name="remove_title">Remove %1$s?</string>
+    <string name="remove_text">To connect again it must be paired again.</string>
+    <string name="keep">Keep</string>
     <string name="remove">Remove</string>
     <string name="pair">Pair a viewer</string>
     <string name="pair_title">Open this on the other device</string>

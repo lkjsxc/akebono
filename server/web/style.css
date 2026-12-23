@@ -13,7 +13,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #words { width: min(100% - 48px, 600px); margin: 32px auto 48px; }
 h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
 #detail { margin-top: 10px; color: var(--soft); max-width: 46ch; text-wrap: pretty; }
-:lang(ja) :is(h1, #detail, #notice) { word-break: auto-phrase; }
+:lang(ja) :is(h1, #detail, #steps, #notice) { word-break: auto-phrase; }
+#steps { margin-top: 20px; padding-left: 1.4em; max-width: 48ch; }
+#steps li { padding: 5px 0 5px 6px; }
+#steps li::marker { color: var(--sun); font-weight: 600; }
 #devices { list-style: none; padding: 0; margin-top: 24px; }
 #devices li { display: flex; align-items: center; border-top: 1px solid var(--line); }
 #devices li:last-child { border-bottom: 1px solid var(--line); }
@@ -23,11 +26,15 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
 #devices button:hover { color: var(--sun); }
 #action { margin-top: 26px; min-height: 52px; padding: 0 30px; border-radius: 26px; background: var(--ink); color: #fff; font-weight: 500; }
 #action:hover { background: #2c3a5c; }
+#action.quiet { background: none; color: var(--ink); border: 1px solid var(--soft); }
+#action.quiet:hover { border-color: var(--ink); }
+/* The steps need the room. */
+#door:has(#steps:not([hidden])) { grid-template-rows: 26vh auto; }
 
-#stage { position: fixed; inset: 0; background: var(--night); color: #dfe3ee; display: flex; }
-#glass { position: relative; flex: 1; min-width: 0; min-height: 0; display: grid; place-items: center; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
+#stage { position: fixed; inset: 0; background: var(--night); color: #dfe3ee; display: flex; justify-content: center; }
+#glass { position: relative; flex: 0 1 max(280px, 100vh * var(--shape, 9)); min-width: 0; min-height: 0; display: grid; place-items: center; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
 #screen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
-#notice { z-index: 1; max-width: min(34ch, 100% - 48px); padding: 16px 22px; border-radius: 16px; background: var(--paper); color: var(--ink); }
+#notice { z-index: 1; align-self: end; margin-bottom: 12vh; max-width: min(34ch, 100% - 32px); padding: 16px 20px; border-radius: 16px; background: var(--night); color: #fff; border: 1px solid #8e97b0; box-shadow: 0 8px 32px #0009; }
 #dock { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 10px max(10px, env(safe-area-inset-right)) 10px 10px; width: 92px; }
 #dock hr { border: 0; height: 18px; }
 #dock button { display: grid; justify-items: center; gap: 2px; padding: 9px 4px; border-radius: 12px; font-size: 12px; line-height: 1.3; color: #aab2c8; }
@@ -42,6 +49,7 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
   #door { grid-template-rows: 32vh auto; }
   #sky i { width: 128px; }
   #stage { flex-direction: column; }
+  #glass { flex: 1; }
   #dock { flex-direction: row; width: auto; justify-content: space-around; gap: 0; padding: 4px 6px max(4px, env(safe-area-inset-bottom)); }
   #dock hr, #delay { display: none; }
   #dock button { flex: 1 0 auto; padding: 7px 0; font-size: 11px; white-space: nowrap; }
@@ -53,6 +61,8 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
   #dock button { flex: 0 1 46px; align-content: center; padding: 0; }
   #dock span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #dock hr { height: 4px; }
+  #dock [data-do=leave] { margin-top: 10px; }
+  #dock [data-do=leave] span { position: static; width: auto; height: auto; clip-path: none; }
   #delay { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #sky i { transition: none; } }

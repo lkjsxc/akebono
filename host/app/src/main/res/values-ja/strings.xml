@@ -33,6 +33,10 @@
     <string name="viewers">接続できるブラウザー</string>
     <string name="no_viewers">まだありません。ペアリングして始めましょう。</string>
     <string name="seen">最後の接続: %1$s</string>
+    <string name="seen_now">最後の接続: たった今</string>
+    <string name="remove_title">%1$s を削除しますか</string>
+    <string name="remove_text">もう一度接続するには、ペアリングし直す必要があります。</string>
+    <string name="keep">削除しない</string>
     <string name="remove">削除</string>
     <string name="pair">ペアリングする</string>
     <string name="pair_title">もう一方の端末で開いてください</string>

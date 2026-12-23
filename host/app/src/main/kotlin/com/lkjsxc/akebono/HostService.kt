@@ -41,6 +41,7 @@ data class HostState(
     val reachable: Boolean = false,
     val sharing: Boolean = false,
     val connected: List<String> = emptyList(),
+    val connectedKeys: Set<String> = emptySet(),
     val asking: String? = null,
     val moonlight: MoonlightLink.State = MoonlightLink.State.OFF,
     /** The address of a Moonlight client that shows a PIN and waits for it to be typed here. */
@@ -105,7 +106,11 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         ))
         startForeground(NOTE, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE.takeIf { android.os.Build.VERSION.SDK_INT >= 34 } ?: 0)
         viewers = Viewers(this)
-        PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(this).createInitializationOptions())
+        PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(this)
+            // A screen that sends no frames leaves only the sound's small allowance. Without this WebRTC then probes at that rate, takes
+            // the result for the whole link, and drops nearly every frame for seconds once the screen moves again.
+            .setFieldTrials("WebRTC-Bwe-ProbingConfiguration/skip_if_est_larger_than_fraction_of_max:1.0/")
+            .createInitializationOptions())
         if (BuildConfig.DEBUG) org.webrtc.Logging.enableLogToDebugOutput(org.webrtc.Logging.Severity.LS_INFO)
         egl = EglBase.create()
         helper = SurfaceTextureHelper.create("akebono-screen", egl.eglBaseContext)
@@ -131,7 +136,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network, main)
         getSystemService(DisplayManager::class.java).registerDisplayListener(turned, main)
         ControlService.onChange = { main.post(::refresh) }
-        MainActivity.onShown = { tellAll() }
+        MainActivity.onShown = { tellAll(); remind() }
         current = this
         main.postDelayed(measure, 1000)
         if (getSharedPreferences("host", MODE_PRIVATE).getBoolean("moonlight", false)) moonlight = MoonlightLink(this)
@@ -245,6 +250,13 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         question?.second?.invoke(false)
         question = session to answer
         state = state.copy(asking = name.ifEmpty { getString(R.string.unnamed) })
+        remind()
+    }
+
+    /** The question as a notification, while akebono's own screens are not there to show it. */
+    private fun remind() {
+        if (question == null) return
+        if (MainActivity.shown) return getSystemService(NotificationManager::class.java).cancel(ASK)
         // Allowing is possible only in akebono itself, where a viewer already connected cannot press it.
         val refuse = PendingIntent.getService(this, 2, Intent(this, HostService::class.java).setAction(ANSWER).putExtra("allow", false),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -306,7 +318,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         screen?.setActive(live.isNotEmpty())
         val names = live.map { it.name } + listOfNotNull("Moonlight".takeIf { moonlight?.streaming == true })
         ControlService.instance?.showFrame(names.isNotEmpty())
-        state = state.copy(running = true, sharing = projection != null, connected = names,
+        state = state.copy(running = true, sharing = projection != null, connected = names, connectedKeys = live.mapTo(mutableSetOf()) { it.viewerKey },
             moonlight = moonlight?.state ?: MoonlightLink.State.OFF, pinFor = moonlight?.asking)
         getSystemService(NotificationManager::class.java).notify(NOTE, note())
         tellAll()

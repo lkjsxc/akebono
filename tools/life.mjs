@@ -84,7 +84,8 @@ await check('removing a viewer that resists ends its session at once and keeps i
   await page.evaluate(() => { const { pc } = link(); setInterval(() => { try { for (let i = 0; i < 5; i++) { const c = pc.createDataChannel('act'); setTimeout(() => c.close(), 300); } } catch {} }, 4); });
   await sleep(500);
   adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.MainActivity'); await sleep(700);
-  sh('tools/press Remove');
+  sh('tools/press Remove'); await sleep(500);
+  sh('tools/press Remove'); // The question it asks.
   const from = Date.now();
   const out = await until(async () => /no longer paired/.test(await title()), 8000);
   return [out, { ms: Date.now() - from, title: await title() }];

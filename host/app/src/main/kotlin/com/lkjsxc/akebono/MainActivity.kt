@@ -47,6 +47,8 @@ private const val INK = 0xFF1F2A44.toInt()
 private const val SOFT = 0xFF667089.toInt()
 private const val LINE = 0xFFDCD4C6.toInt()
 private const val SUN = 0xFFD8432B.toInt()
+/** The sun, dark enough to be read as text. */
+private const val LINK = 0xFFB03018.toInt()
 
 class MainActivity : Activity() {
     companion object {
@@ -63,6 +65,7 @@ class MainActivity : Activity() {
     private lateinit var body: LinearLayout
     private var pairing: Dialog? = null
     private var asking: Dialog? = null
+    private var confirming: Dialog? = null
     private var typingPin: Dialog? = null
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -104,6 +107,7 @@ class MainActivity : Activity() {
         super.onPause()
         // Before viewers may touch again: these windows can still be on their way out. The question returns with the screen.
         pairing?.dismiss()
+        confirming?.dismiss()
         asking?.dismiss(); asking = null
         typingPin?.dismiss(); typingPin = null
         count--
@@ -131,6 +135,7 @@ class MainActivity : Activity() {
             else -> 0.35f
         })
         body.removeAllViews()
+        if (s.running && s.connected.isNotEmpty()) body.addView(turnOff(), space(top = 20))
         if (!s.running) {
             body.addView(button(R.string.turn_on, true) { HostService.start(this) }, space(top = 28))
             return
@@ -152,14 +157,19 @@ class MainActivity : Activity() {
         body.addView(text(getString(R.string.viewers), 20f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)), space(top = 36))
         val viewers = Viewers(this).all().sortedByDescending { it.lastSeen }
         if (viewers.isEmpty()) body.addView(text(getString(R.string.no_viewers), 16f, SOFT), space(top = 6))
-        for (viewer in viewers) body.addView(row(viewer))
+        val names = viewers.groupingBy { it.name }.eachCount()
+        for (viewer in viewers) body.addView(row(viewer, names[viewer.name]!! > 1, viewer.key in s.connectedKeys))
         body.addView(button(R.string.pair, s.sharing) { showPairing() }, space(top = 20))
         drawMoonlight(s.moonlight)
-        drawSpeed()
-        body.addView(button(R.string.turn_off, false) { HostService.send(this, HostService.STOP) }, space(top = 36))
+        if (s.connected.isEmpty()) {
+            drawSpeed()
+            body.addView(turnOff(), space(top = 36))
+        }
         showQuestion(s.asking)
         askPin(s.pinFor.takeIf { s.asking == null })
     }
+
+    private fun turnOff() = button(R.string.turn_off, false) { HostService.send(this, HostService.STOP) }
 
     private fun drawMoonlight(state: MoonlightLink.State) {
         val on = state != MoonlightLink.State.OFF
@@ -241,6 +251,7 @@ class MainActivity : Activity() {
         if (name == null || !shown) { asking?.dismiss(); asking = null; return }
         if (asking != null) return
         pairing?.dismiss()
+        confirming?.dismiss()
         asking = sheet {
             addView(text(getString(R.string.ask_title, name), 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
             addView(text(getString(R.string.ask_text), 16f, SOFT), space(top = 8))
@@ -296,11 +307,28 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun row(viewer: Viewer) = row(viewer.name.ifEmpty { getString(R.string.unnamed) },
-        getString(R.string.seen, DateUtils.getRelativeTimeSpanString(viewer.lastSeen))) {
-        Viewers(this).remove(viewer.key)
-        HostService.send(this, HostService.REVOKE) { putExtra("key", viewer.key) }
-        draw()
+    private fun row(viewer: Viewer, twin: Boolean, live: Boolean): View {
+        // Browsers of one kind have one name, so two of them are told apart by the end of their keys.
+        val name = viewer.name.ifEmpty { getString(R.string.unnamed) } + if (twin) " (${viewer.key.takeLast(4)})" else ""
+        val seen = if (System.currentTimeMillis() - viewer.lastSeen < DateUtils.MINUTE_IN_MILLIS) getString(R.string.seen_now)
+            else getString(R.string.seen, DateUtils.getRelativeTimeSpanString(viewer.lastSeen))
+        return row(name, if (live) getString(R.string.head_connected) else seen) {
+            confirm(getString(R.string.remove_title, name)) {
+                Viewers(this).remove(viewer.key)
+                HostService.send(this, HostService.REVOKE) { putExtra("key", viewer.key) }
+                draw()
+            }
+        }
+    }
+
+    private fun confirm(title: String, remove: () -> Unit) {
+        confirming?.dismiss()
+        confirming = sheet {
+            addView(text(title, 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
+            addView(text(getString(R.string.remove_text), 16f, SOFT), space(top = 8))
+            addView(button(R.string.remove, true) { confirming?.dismiss(); remove() }, space(top = 24))
+            addView(button(R.string.keep, false) { confirming?.dismiss() }, space(top = 10))
+        }.apply { show() }
     }
 
     private fun row(name: String, detail: String, remove: () -> Unit) = LinearLayout(this).apply {
@@ -325,7 +353,7 @@ class MainActivity : Activity() {
         addView(link(action, run), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
     }
 
-    private fun link(label: Int, run: () -> Unit) = text(getString(label), 16f, SUN, Typeface.create("sans-serif-medium", Typeface.NORMAL)).apply {
+    private fun link(label: Int, run: () -> Unit) = text(getString(label), 16f, LINK, Typeface.create("sans-serif-medium", Typeface.NORMAL)).apply {
         gravity = Gravity.CENTER_VERTICAL
         minHeight = dp(48)
         setOnClickListener { run() }
@@ -338,7 +366,7 @@ class MainActivity : Activity() {
             minHeight = dp(54)
             val shape = GradientDrawable().apply {
                 cornerRadius = dp(27).toFloat()
-                if (main) setColor(INK) else setStroke(dp(1), LINE)
+                if (main) setColor(INK) else setStroke(dp(1), SOFT)
             }
             val mask = GradientDrawable().apply { cornerRadius = dp(27).toFloat(); setColor(Color.WHITE) }
             background = RippleDrawable(ColorStateList.valueOf(0x33888888), shape, mask)

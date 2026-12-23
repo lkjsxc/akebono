@@ -25,7 +25,7 @@ class PressReceiver : BroadcastReceiver() {
             return
         }
         val label = intent.getStringExtra("label")
-        val found = WindowInspector.getGlobalWindowViews().flatMap(::below).filterIsInstance<TextView>()
+        val found = WindowInspector.getGlobalWindowViews().asReversed().flatMap(::below).filterIsInstance<TextView>()
             .firstOrNull { it.isShown && it.hasOnClickListeners() && it.text.toString() == label }
         if (intent.hasExtra("sink")) {
             trySink(context, goAsync())
