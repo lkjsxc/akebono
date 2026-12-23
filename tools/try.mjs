@@ -99,6 +99,30 @@ await check('Backspace, arrows and select all', async () => {
   return [middle === 'Hello, 4x2' && text() === 'z', [middle, text()]];
 });
 
+await check('Shift with Left, Home and End selects', async () => {
+  const seen = [];
+  for (const [before, keys] of [[[], ['ArrowLeft', 'ArrowLeft']], [[], ['Home']], [['Home'], ['End']]]) {
+    await page.keyboard.press('Control+a'); await page.keyboard.type('abcd');
+    for (const key of before) await page.keyboard.press(key);
+    for (const key of keys) await page.keyboard.press(`Shift+${key}`);
+    await page.keyboard.type('z');
+    await sleep(700);
+    seen.push(text());
+  }
+  return [seen.join() === 'abz,z,z', seen];
+});
+
+await check('a paste of 5000 characters arrives whole', async () => {
+  const pasted = Array.from({ length: 1000 }, (_, i) => String(i).padStart(4, '0') + (i % 50 === 49 ? '\n' : ' ')).join('');
+  const hash = [...pasted].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 0);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate(s => navigator.clipboard.writeText(s), pasted);
+  await page.keyboard.press('Control+a'); await page.keyboard.press('Control+v');
+  await sleep(2000);
+  const last = log().filter(e => e.k === 'text').at(-1);
+  return [last?.n === 5000 && last.hash === hash, { n: last?.n, same: last?.hash === hash }];
+});
+
 await check('a burst of typing keeps its order', async () => {
   await page.keyboard.press('Control+a'); await page.keyboard.press('Backspace');
   await sleep(500);

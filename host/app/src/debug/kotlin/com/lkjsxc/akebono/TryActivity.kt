@@ -30,7 +30,10 @@ class TryActivity : Activity() {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable) = say("text") { put("s", s.toString()) }
+                override fun afterTextChanged(s: Editable) = say("text") {
+                    put("n", s.length).put("hash", s.toString().hashCode())
+                    if (s.length < 1000) put("s", s.toString()) // The log cuts an entry at about 4000 bytes.
+                }
             })
         }
         val pad = View(this).apply {
