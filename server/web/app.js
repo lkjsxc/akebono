@@ -182,7 +182,7 @@ setInterval(async () => {
   if (path) $('delay').textContent = `${Math.round(path.rtt)} ms\n${path.relayed ? words.relay : words.direct}`;
 }, 2000);
 
-if (query.has('measure')) import('./measure.js').then(m => { window.measure = (n, gap) => m.measure(link, video, n, gap); });
+if (query.has('measure')) import('./measure.js').then(m => { window.measure = (n, gap) => m.measure(link, video, n, gap); window.hear = () => m.hear(link); });
 
 function route() {
   const [host, secret] = location.hash.slice(1).split('.');

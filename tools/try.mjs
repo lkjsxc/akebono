@@ -1,0 +1,134 @@
+// Everything a paired viewer does, checked on the device: try.mjs URL PROFILE OUT [ONLY]
+// ONLY is a pattern: checks whose name does not match are left out.
+// Needs a debug build that is on, sharing and allowed to control, and adb on the path. Exits 1 if a check fails.
+import { adb, check, context, finish, live, out, page, sleep, url } from './lib.mjs';
+const log = () => adb('logcat', '-d', '-s', 'try:I', '-v', 'raw').split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
+const fresh = () => adb('logcat', '-c');
+const text = () => log().filter(e => e.k === 'text').at(-1)?.s;
+const at = (x, y) => page.evaluate(([x, y]) => {
+  const v = document.querySelector('#screen'), b = v.getBoundingClientRect(), s = Math.min(b.width / v.videoWidth, b.height / v.videoHeight);
+  return [b.left + b.width / 2 + (x - .5) * v.videoWidth * s, b.top + b.height / 2 + (y - .5) * v.videoHeight * s];
+}, [x, y]);
+const [W, H] = adb('shell', 'wm', 'size').match(/(\d+)x(\d+)/).slice(1).map(Number);
+
+const turn = way => { adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'); adb('shell', 'settings', 'put', 'system', 'user_rotation', String(way)); };
+
+turn(0);
+fresh();
+adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.TryActivity');
+await page.goto(url);
+
+await check('picture', async () => { await live(); await sleep(1500); return [true, await page.textContent('#delay')]; });
+
+await check('tap lands within 1% of where it was aimed', async () => {
+  fresh();
+  await page.mouse.click(...await at(.25, .6));
+  await sleep(700);
+  const events = log().filter(e => e.k === 'touch'), first = events[0]?.p[0];
+  return [events[0]?.a === 'ACTION_DOWN' && events.at(-1)?.a === 'ACTION_UP' && Math.abs(first[0] / W - .25) < .01 && Math.abs(first[1] / H - .6) < .01, { at: first, of: [W, H], events: events.length }];
+});
+
+await check('drag follows and is one touch', async () => {
+  fresh();
+  await page.mouse.move(...await at(.2, .5));
+  await page.mouse.down();
+  for (let i = 1; i <= 40; i++) { await page.mouse.move(...await at(.2 + .6 * i / 40, .5 + .2 * i / 40)); await sleep(12); }
+  await page.mouse.up();
+  await sleep(700);
+  const events = log().filter(e => e.k === 'touch'), last = events.at(-1), downs = events.filter(e => e.a === 'ACTION_DOWN').length;
+  return [downs === 1 && last.a === 'ACTION_UP' && Math.abs(last.p[0][0] / W - .8) < .01 && Math.abs(last.p[0][1] / H - .7) < .01 && events.length > 15,
+    { downs, moves: events.length - 2, samples: events.reduce((n, e) => n + (e.n ?? 1), 0), ms: last?.t, end: last?.p[0] }];
+});
+
+await check('long press is held', async () => {
+  fresh();
+  await page.mouse.move(...await at(.5, .6));
+  await page.mouse.down(); await sleep(900); await page.mouse.up(); await sleep(500);
+  const events = log().filter(e => e.k === 'touch'), last = events.at(-1);
+  return [events.filter(e => e.a === 'ACTION_DOWN').length === 1 && last.a === 'ACTION_UP' && last.t > 750, { ms: last?.t }];
+});
+
+await check('two fingers pinch', async () => {
+  fresh();
+  const cdp = await context.newCDPSession(page), points = async d => {
+    const [a, b] = [await at(.5 - d, .6), await at(.5 + d, .6)];
+    return [{ x: a[0], y: a[1], id: 1 }, { x: b[0], y: b[1], id: 2 }];
+  };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: await points(.1) });
+  for (let i = 1; i <= 20; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: await points(.1 + .25 * i / 20) }); await sleep(16); }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: (await points(.35)).slice(0, 1) });
+  await sleep(150);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(700);
+  const events = log().filter(e => e.k === 'touch'), two = events.filter(e => e.p.length === 2), last = two.at(-1);
+  return [two.length > 5 && Math.abs(Math.abs(last.p[0][0] - last.p[1][0]) / W - .7) < .03 && events.at(-1).a === 'ACTION_UP', { two: two.length, last: last?.p, kinds: [...new Set(events.map(e => e.a))] }];
+});
+
+await check('wheel scrolls', async () => {
+  fresh();
+  await page.mouse.move(...await at(.5, .6));
+  for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, 40); await sleep(20); }
+  await sleep(700);
+  const events = log().filter(e => e.k === 'touch');
+  return [events.length > 2 && events.at(-1).a === 'ACTION_UP' && events.at(-1).p[0][1] < events[0].p[0][1], { from: events[0]?.p[0], to: events.at(-1)?.p[0] }];
+});
+
+await check('typing', async () => {
+  await page.mouse.click(...await at(.5, .07));
+  await sleep(800);
+  await page.keyboard.type('Hello, 42', { delay: 30 });
+  await sleep(600);
+  return [text() === 'Hello, 42', text()];
+});
+await check('Japanese text through composition', async () => {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: 'あけ', selectionStart: 2, selectionEnd: 2 });
+  await cdp.send('Input.insertText', { text: '曙' });
+  await sleep(600);
+  return [text() === 'Hello, 42曙', text()];
+});
+await check('Backspace, arrows and select all', async () => {
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('x');
+  await sleep(500);
+  const middle = text();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('z');
+  await sleep(500);
+  return [middle === 'Hello, 4x2' && text() === 'z', [middle, text()]];
+});
+
+await check('sound is the 1 kHz tone', async () => { const heard = await page.evaluate(() => window.hear()); return [Math.abs(heard.hz - 1000) < 12 && heard.db > -50, heard]; });
+
+const shape = () => page.evaluate(() => { const v = document.querySelector('#screen'); return [v.videoWidth, v.videoHeight]; });
+await check('the device keyboard is out of the way', async () => {
+  const shown = adb('shell', 'dumpsys', 'input_method').match(/mInputShown=(\w+)/)?.[1];
+  return [shown === 'false', { shown }];
+});
+
+await check('turning the device turns the picture', async () => {
+  turn(1);
+  await page.waitForFunction(() => { const v = document.querySelector('#screen'); return v.videoWidth > v.videoHeight; }, null, { timeout: 8000 });
+  await sleep(800);
+  fresh();
+  await page.mouse.click(...await at(.25, .7));
+  await sleep(700);
+  const first = log().find(e => e.k === 'touch')?.p[0], wide = await shape();
+  await page.screenshot({ path: `${out}-turned.png` });
+  return [first && Math.abs(first[0] / H - .25) < .01 && Math.abs(first[1] / W - .7) < .01, { wide, at: first }];
+});
+turn(0);
+await sleep(2000);
+
+await check('Home and Back', async () => {
+  const front = () => adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity=ActivityRecord\{(\d+) \S+ (\S+)/)?.slice(1) ?? [];
+  await page.click('[data-do=home]'); await sleep(1500);
+  const home = front();
+  adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.TryActivity'); await sleep(1500);
+  const opened = front();
+  await page.click('[data-do=back]'); await sleep(1500);
+  return [!home[1].includes('akebono') && opened[1].includes('TryActivity') && front()[0] !== opened[0], { home, opened, after: front() }];
+});
+
+await finish();

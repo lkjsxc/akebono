@@ -37,3 +37,17 @@ export async function measure(link, video, count = 60, gap = 350) {
   return { sent: count, seen: samples.length, missed, median: at(.5), p95: at(.95), worst: at(1), rtt: path?.rtt, relayed: path?.relayed,
     pair: [side(path?.local), side(path?.remote)], size: `${video.videoWidth}x${video.videoHeight}`, samples: samples.map(s => Math.round(s * 10) / 10) };
 }
+
+/** The strongest frequency in the host's sound and its level, over about a second. */
+export async function hear(link) {
+  const audio = new AudioContext();
+  await audio.resume();
+  const analyser = Object.assign(audio.createAnalyser(), { fftSize: 8192, smoothingTimeConstant: 0 });
+  audio.createMediaStreamSource(new MediaStream(link.stream.getAudioTracks())).connect(analyser);
+  await new Promise(r => setTimeout(r, 1000));
+  const bins = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatFrequencyData(bins);
+  const top = bins.indexOf(Math.max(...bins)), hz = Math.round(top * audio.sampleRate / analyser.fftSize), db = Math.round(bins[top]);
+  await audio.close();
+  return { hz, db: Number.isFinite(db) ? db : null };
+}

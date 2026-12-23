@@ -18,4 +18,4 @@ cd "$R/src"
 renice -n 15 $$ >/dev/null
 PRELUDE
   cat
-} | ssh -o BatchMode=yes -o ConnectTimeout=8 "$AKEBONO_BUILD_HOST" 'bash -c "f=\$(mktemp); cat > \$f; bash \$f < /dev/null; s=\$?; rm \$f; exit \$s"'
+} | ssh -o BatchMode=yes -o ConnectTimeout=8 "$AKEBONO_BUILD_HOST" 'bash -c "f=\$(mktemp); cat > \$f; timeout '"${AKEBONO_LIMIT:-300}"' bash \$f < /dev/null; s=\$?; rm \$f; exit \$s"'

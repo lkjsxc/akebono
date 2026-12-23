@@ -1,0 +1,8 @@
+#!/bin/bash
+# press LABEL: presses akebono's own button in a debug build. press --link: prints a fresh pairing link for a browser on this machine.
+to="am broadcast -n com.lkjsxc.akebono/.PressReceiver"
+if [ "$1" = --link ]; then
+  timeout 8 adb shell "$to --ez link true" < /dev/null | grep -oP 'data="\K[^"]+' | sed 's/10\.0\.2\.2/127.0.0.1/'
+else
+  timeout 8 adb shell "$to --es label '$1'" < /dev/null | grep -q 'data="pressed"' || { echo "no button: $1" >&2; exit 1; }
+fi

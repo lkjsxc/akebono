@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.view.Display
 import android.view.KeyEvent
@@ -27,6 +28,8 @@ class ControlService : AccessibilityService() {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    // Typing waits for the app being typed into, so it has a thread of its own.
+    private val typing by lazy { Handler(HandlerThread("akebono-typing").apply { start() }.looper) }
     private val touches = Touches()
     private var frame: View? = null
 
@@ -60,6 +63,7 @@ class ControlService : AccessibilityService() {
             frame?.let(windows::removeView)
             frame = null
             touches.releaseAll()
+            softKeyboardController.showMode = SHOW_MODE_AUTO
         }
     }
 
@@ -73,19 +77,31 @@ class ControlService : AccessibilityService() {
                 "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
                 "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
             }
-            "text" -> if (Build.VERSION.SDK_INT >= 33) {
-                inputMethod?.currentInputConnection?.commitText(m.optString("s").take(4000), 1, null)
-            }
-            "key" -> if (Build.VERSION.SDK_INT >= 33) {
-                val code = m.optInt("c")
-                val meta = m.optInt("meta")
-                val now = android.os.SystemClock.uptimeMillis()
-                inputMethod?.currentInputConnection?.let {
-                    it.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
-                    it.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
-                }
+            "text", "key" -> if (Build.VERSION.SDK_INT >= 33) {
+                // Whoever types from afar has a keyboard; this one would only cover the picture.
+                softKeyboardController.showMode = SHOW_MODE_HIDDEN
+                typing.post { type(m) }
             }
         }
+    }
+
+    private var keyPending = false
+
+    private fun type(m: JSONObject) {
+        if (Build.VERSION.SDK_INT < 33) return
+        val field = inputMethod?.currentInputConnection ?: return
+        if (m.getString("k") == "text") {
+            // A key takes one more step through the app's queue than text does. Two round trips let it land first.
+            if (keyPending) repeat(2) { field.getSurroundingText(0, 0, 0) }
+            keyPending = false
+            field.commitText(m.optString("s").take(4000), 1, null)
+            return
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            field.sendKeyEvent(KeyEvent(now, now, action, m.optInt("c"), 0, m.optInt("meta")))
+        }
+        keyPending = true
     }
 
     /**
@@ -124,7 +140,9 @@ class ControlService : AccessibilityService() {
             if (busy || fingers.values.none { it.stroke == null || it.ahead.isNotEmpty() || it.lifting }) return
             val gesture = GestureDescription.Builder()
             val moving = fingers.values.any { it.stroke != null && it.ahead.isNotEmpty() }
-            val duration = if (moving) 8L else 1L
+            // Android cancels everything if a finger joins at the very start of a continued gesture.
+            val joinAt = if (fingers.values.any { it.stroke != null }) 1L else 0L
+            val duration = if (moving) 8L else 1L + joinAt
             val lifted = mutableListOf<Int>()
             for ((id, finger) in fingers) {
                 val path = Path().apply { moveTo(finger.x, finger.y); lineTo(finger.x, finger.y) }
@@ -132,7 +150,7 @@ class ControlService : AccessibilityService() {
                 finger.ahead.clear()
                 val more = !finger.lifting
                 val stroke = finger.stroke?.continueStroke(path, 0, duration, more)
-                    ?: GestureDescription.StrokeDescription(path, 0, duration, more)
+                    ?: GestureDescription.StrokeDescription(path, joinAt, duration - joinAt, more)
                 finger.stroke = stroke
                 if (!more) lifted += id
                 gesture.addStroke(stroke)

@@ -8,5 +8,8 @@
 - Do not copy GPL code (Sunshine, Moonlight).
 
 Checks: `go vet ./... && go test ./...` in `server/`; `gradle :app:testDebugUnitTest :app:assembleDebug` in `host/`.
-End to end on an emulator: `tools/desktop`, `tools/pair.sh`, `tools/view.mjs`. Delay: open `DelayActivity` with adb, then `view.mjs URL PROFILE OUT measure 60`.
-`uiautomator dump` suspends accessibility services while it runs, so touch input is briefly off after `tools/tap`.
+End to end on an emulator, through `tools/desktop` (needs `AKEBONO_BUILD_HOST`): source `tools/install.sh`, run `tools/serve.sh`, then
+`tools/try.mjs` (touch, typing, sound, turning) and `tools/life.mjs` (server restart, network loss, lock, removal, pairing), each about a minute.
+Delay: open `DelayActivity` with adb, then `view.mjs URL PROFILE OUT measure 60`.
+Press akebono's own buttons with `tools/press`, Android's with `tools/tap`: its `uiautomator dump` suspends accessibility services for a moment,
+which changes akebono's screen and stops its touch input.

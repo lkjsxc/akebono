@@ -1,0 +1,61 @@
+// What happens to a session when things around it change: life.mjs URL PROFILE OUT [ONLY]
+// Same needs as try.mjs, and AKEBONO_RESTART, a shell command that restarts the server. It leaves the browser paired.
+import { adb, check, finish, live, page, run, sleep, url } from './lib.mjs';
+const sh = command => run('bash', ['-c', command], 45000);
+const notice = () => page.evaluate(() => document.querySelector('#notice').hidden ? '' : document.querySelector('#notice').textContent);
+const title = () => page.evaluate(() => document.querySelector('#door').hidden ? '' : document.querySelector('#title').textContent);
+const frames = () => page.evaluate(() => document.querySelector('#screen').getVideoPlaybackQuality().totalVideoFrames);
+const move = async () => { const before = await frames(); adb('shell', 'cmd', 'statusbar', 'expand-notifications'); await sleep(900); adb('shell', 'cmd', 'statusbar', 'collapse'); await sleep(900); return await frames() - before; };
+const until = async (test, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await sleep(150); } return false; };
+
+const pair = async () => {
+  const link = sh('tools/press --link').trim();
+  await page.goto('about:blank'); await page.goto(link.replace('/#', '/?measure#'));
+  await until(async () => /Allow it/.test(await title()), 8000);
+  const asked = await title();
+  sh('tools/press Allow');
+  await live(10000);
+  return [/Allow it/.test(asked), { asked }];
+};
+
+await page.goto(url);
+if (await until(async () => /no longer paired/.test(await title()), 2500)) await check('picture', pair);
+await check('picture', async () => { await live(); await sleep(800); return [await move() > 3]; });
+
+await check('server restart leaves the picture alone', async () => {
+  sh(process.env.AKEBONO_RESTART);
+  const shown = await notice(), moved = await move();
+  return [!shown && moved > 3 && !await title(), { moved }];
+});
+
+await check('the network goes and comes back', async () => {
+  adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable');
+  const said = await until(async () => await notice() || await title(), 15000), words = await notice() || await title();
+  adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable');
+  const from = Date.now();
+  await live(35000);
+  const back = Date.now() - from;
+  return [said && await move() > 3, { words, backMs: back }];
+});
+
+await check('locking stops sharing and says so; sharing again brings the picture back', async () => {
+  adb('shell', 'input', 'keyevent', 'SLEEP');
+  const said = await until(notice, 6000), words = await notice();
+  adb('shell', 'input', 'keyevent', 'WAKEUP'); adb('shell', 'wm', 'dismiss-keyguard');
+  await sleep(600);
+  sh('. tools/share.sh');
+  await live(8000);
+  return [said && await move() > 3, { words }];
+});
+
+await check('removing the viewer ends its session at once and keeps it out', async () => {
+  adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.MainActivity'); await sleep(700);
+  sh('tools/press Remove');
+  const from = Date.now();
+  const out = await until(async () => /no longer paired/.test(await title()), 8000);
+  return [out, { ms: Date.now() - from, title: await title() }];
+});
+
+await check('pairing again', pair);
+await check('a used link is only an address', async () => { await page.reload(); await live(10000); return [true]; });
+await finish();
