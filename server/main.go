@@ -6,7 +6,6 @@ import (
 	"embed"
 	"io/fs"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -24,14 +23,9 @@ func env(name, fallback string) string {
 }
 
 func main() {
-	relayIP := net.ParseIP(env("AKEBONO_RELAY_IP", "127.0.0.1"))
-	if relayIP == nil {
-		log.Fatal("AKEBONO_RELAY_IP is not an IP address")
-	}
 	relay, err := startRelay(relayConfig{
 		TCP: env("AKEBONO_TURN_TCP", "127.0.0.1:5349"),
 		UDP: os.Getenv("AKEBONO_TURN_UDP"),
-		IP:  relayIP,
 	})
 	if err != nil {
 		log.Fatal(err)

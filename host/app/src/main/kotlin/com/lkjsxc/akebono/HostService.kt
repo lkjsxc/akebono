@@ -89,6 +89,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         startForeground(NOTE, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE.takeIf { android.os.Build.VERSION.SDK_INT >= 34 } ?: 0)
         viewers = Viewers(this)
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(this).createInitializationOptions())
+        if (BuildConfig.DEBUG) org.webrtc.Logging.enableLogToDebugOutput(org.webrtc.Logging.Severity.LS_INFO)
         egl = EglBase.create()
         helper = SurfaceTextureHelper.create("akebono-screen", egl.eglBaseContext)
         adm = JavaAudioDeviceModule.builder(this).setSampleRate(PlaybackSound.RATE).setUseStereoInput(true)

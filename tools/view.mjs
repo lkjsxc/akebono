@@ -11,7 +11,7 @@ page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
 const began = Date.now(), result = {};
 try {
   await page.goto(url);
-  await page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden, null, { timeout: 40000 });
+  await page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden, null, { timeout: 20000 });
   result.firstPictureMs = Date.now() - began;
   await page.waitForTimeout(1500);
   if (mode === 'measure') result.measure = await page.evaluate(n => window.measure(n, 250), +count);

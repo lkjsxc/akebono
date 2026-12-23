@@ -11,7 +11,7 @@ export async function measure(link, video, count = 60, gap = 350) {
     return sum / 64 > 128;
   };
   const samples = [];
-  let missed = 0;
+  let missed = 0, stale = 0;
   for (let i = 0; i < count; i++) {
     const before = bright();
     const delay = await new Promise(resolve => {
@@ -21,7 +21,8 @@ export async function measure(link, video, count = 60, gap = 350) {
         if (over) return;
         if (bright() === before) return video.requestVideoFrameCallback(look);
         clearTimeout(timer);
-        resolve(frame.expectedDisplayTime - start);
+        // A change due before the touch belongs to an earlier one; it says nothing about this one.
+        if (frame.expectedDisplayTime < start) { stale++; resolve(null); } else resolve(frame.expectedDisplayTime - start);
       };
       video.requestVideoFrameCallback(look);
       const start = performance.now();
@@ -34,7 +35,7 @@ export async function measure(link, video, count = 60, gap = 350) {
   const sorted = [...samples].sort((a, b) => a - b), at = q => Math.round(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] * 10) / 10;
   const path = await link.path();
   const side = c => c && `${c.candidateType}/${c.relayProtocol ?? c.protocol}`;
-  return { sent: count, seen: samples.length, missed, median: at(.5), p95: at(.95), worst: at(1), rtt: path?.rtt, relayed: path?.relayed,
+  return { sent: count, seen: samples.length, missed: missed - stale, stale, median: at(.5), p95: at(.95), worst: at(1), rtt: path?.rtt, relayed: path?.relayed,
     pair: [side(path?.local), side(path?.remote)], size: `${video.videoWidth}x${video.videoHeight}`, samples: samples.map(s => Math.round(s * 10) / 10) };
 }
 

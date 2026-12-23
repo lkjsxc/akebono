@@ -31,7 +31,7 @@ func testServer(t *testing.T) (string, *relay, string) {
 	}
 	addr := probe.Addr().String()
 	probe.Close()
-	r, err := startRelay(relayConfig{TCP: addr, IP: net.ParseIP("127.0.0.1")})
+	r, err := startRelay(relayConfig{TCP: addr})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,8 +167,26 @@ func TestRelayCarriesPeersAndNothingElse(t *testing.T) {
 	if err != nil || string(buffer[:n]) != "frame" {
 		t.Fatalf("relayed %q, %v", buffer[:n], err)
 	}
-	if _, err := a.WriteTo([]byte("x"), &net.UDPAddr{IP: net.ParseIP("192.0.2.1"), Port: 53}); err == nil {
-		t.Fatal("relay accepted a destination outside itself")
+	// Another service on this machine is out of reach, in both directions.
+	other, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	for _, ip := range []net.IP{relayAddress, net.IPv4(127, 0, 0, 1)} {
+		// Refusing would end a browser's connection attempt; the packet must vanish instead.
+		if _, err := a.WriteTo([]byte("probe"), &net.UDPAddr{IP: ip, Port: other.LocalAddr().(*net.UDPAddr).Port}); err != nil {
+			t.Fatalf("relay refused %v: %v", ip, err)
+		}
+	}
+	other.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if n, _, err := other.ReadFrom(buffer); err == nil {
+		t.Fatalf("relay reached another service with %q", buffer[:n])
+	}
+	other.WriteTo([]byte("forged"), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: a.LocalAddr().(*net.UDPAddr).Port})
+	a.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if n, _, err := a.ReadFrom(buffer); err == nil && string(buffer[:n]) == "forged" {
+		t.Fatal("another service reached a client")
 	}
 }
 
