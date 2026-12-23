@@ -22,6 +22,7 @@ async function tour() {
   const path = []; for (let i = 1; i <= 8; i++) path.push(await at(.5, .75 - .5 * i / 8));
   for (const point of path) { await page.mouse.move(...point); await page.waitForTimeout(8); }
   await page.mouse.up(); await page.waitForTimeout(1500);
+  await page.mouse.click(...await at(.45, .13)); await page.waitForTimeout(1000); // The drawer's search field.
   await page.keyboard.type('settings', { delay: 90 }); await page.waitForTimeout(2000);
   await page.click('[data-do=back]'); await page.waitForTimeout(700);
   await page.click('[data-do=home]'); await page.waitForTimeout(1500);
