@@ -25,7 +25,7 @@ class ScreenSource(
     private val density = context.resources.configuration.densityDpi
     private val surface = Surface(helper.surfaceTexture)
     private var virtual: VirtualDisplay? = null
-    private var active = false
+    @Volatile private var active = false
 
     var size = measure()
         private set
@@ -40,7 +40,12 @@ class ScreenSource(
 
     fun start() {
         helper.setTextureSize(size.x, size.y)
-        helper.startListening { frame -> if (active) observer.onFrameCaptured(frame) }
+        helper.startListening { frame ->
+            if (active) {
+                if (MediaTiming.testing) MediaTiming.capture()
+                observer.onFrameCaptured(frame)
+            }
+        }
         virtual = projection.createVirtualDisplay(
             "akebono", size.x, size.y, density, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, null, null, helper.handler,
         )

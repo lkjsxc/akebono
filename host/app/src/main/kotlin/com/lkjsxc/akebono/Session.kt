@@ -1,5 +1,6 @@
 package com.lkjsxc.akebono
 
+import com.lkjsxc.akebono.media.MediaTiming
 import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -145,9 +146,21 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
                 override fun onBufferedAmountChange(previous: Long) {}
                 override fun onStateChange() {}
                 override fun onMessage(buffer: DataChannel.Buffer) {
+                    val received = System.nanoTime()
                     val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
                     val message = runCatching { JSONObject(String(bytes)) }.getOrNull() ?: return
-                    host.post { if (live) host.onInput(message) }
+                    host.post {
+                        if (!live) return@post
+                        val kind = message.optString("k")
+                        if (kind == "timing") {
+                            timing(message.optInt("seq"))
+                            return@post
+                        }
+                        if (kind == "d" && MediaTiming.testing) {
+                            MediaTiming.down(this@Session, message.optInt("i"), received)
+                        }
+                        host.onInput(message)
+                    }
                 }
             })
             if (channel.label() == "act") host.post { actions = channel; if (live) host.onLive(this@Session) }
@@ -161,6 +174,21 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
         override fun onRemoveStream(stream: MediaStream) {}
         override fun onRenegotiationNeeded() {}
         override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {}
+    }
+
+    private var collecting = false
+
+    private fun timing(seq: Int) {
+        if (!MediaTiming.testing || collecting) return
+        collecting = true
+        val reply = JSONObject().put("k", "timing").put("seq", seq).put("tap", MediaTiming.sample(this))
+        connection?.getStats { stats ->
+            val video = MediaTiming.outbound(stats)
+            host.post {
+                collecting = false
+                if (live && MediaTiming.testing) tell(reply.put("video", video))
+            }
+        }
     }
 
     fun tell(message: JSONObject) {
