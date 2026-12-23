@@ -25,3 +25,14 @@ test('movement congestion cannot block a reliable press or enqueue its optional 
   assert.deepEqual(act, [{ k: 'd', order: 1 }]);
   assert.deepEqual(move, []);
 });
+
+test('a long paste is sent in pieces the host types whole', () => {
+  const act = [];
+  const link = { act: { readyState: 'open', send: raw => act.push(JSON.parse(raw)) }, order: 0, send: Link.prototype.send };
+  const pasted = `${'a'.repeat(3999)}\u{1f305}\n${'b'.repeat(1000)}`;
+  link.send({ k: 'text', s: pasted });
+  // ControlService.type takes the first 4000 UTF-16 units of each message.
+  assert.equal(act.map(({ s }) => s.slice(0, 4000)).join(''), pasted);
+  assert.ok(act.every(({ s }) => s.isWellFormed()));
+  assert.deepEqual(act.map(a => a.order), act.map((_, i) => i + 1));
+});

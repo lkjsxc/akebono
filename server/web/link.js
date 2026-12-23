@@ -148,6 +148,11 @@ export class Link extends EventTarget {
 
   // Presses and releases must arrive; a lost movement is replaced by the next.
   send(message) {
+    // The host types at most 4000 UTF-16 units of one message. A piece never ends inside a surrogate pair.
+    if (message.k === 'text' && message.s?.length > 4000) {
+      for (const s of message.s.match(/.{1,2000}/gsu)) this.send({ ...message, s });
+      return;
+    }
     const channel = message.k === 'm' ? this.move : this.act;
     if (channel?.readyState !== 'open' || (message.k === 'm' && channel.bufferedAmount > 4096)) return;
     if (channel === this.move || message.k === 'timing') return channel.send(JSON.stringify(message));

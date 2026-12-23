@@ -20,6 +20,18 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import org.json.JSONObject
 
+/**
+ * The events of one key, as (action, code, meta). A text field selects only while Shift itself is down:
+ * it ignores the Shift that an arrow key claims in its meta state.
+ */
+internal fun strokes(code: Int, meta: Int): List<Triple<Int, Int, Int>> {
+    val key = listOf(Triple(KeyEvent.ACTION_DOWN, code, meta), Triple(KeyEvent.ACTION_UP, code, meta))
+    if (meta and KeyEvent.META_SHIFT_ON == 0) return key
+    val shift = KeyEvent.KEYCODE_SHIFT_LEFT
+    val without = meta and (KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON).inv()
+    return listOf(Triple(KeyEvent.ACTION_DOWN, shift, meta)) + key + Triple(KeyEvent.ACTION_UP, shift, without)
+}
+
 /** Touches and types for paired viewers, and frames the screen while one is connected. */
 class ControlService : AccessibilityService() {
     companion object {
@@ -112,8 +124,8 @@ class ControlService : AccessibilityService() {
             return
         }
         val now = SystemClock.uptimeMillis()
-        for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-            field.sendKeyEvent(KeyEvent(now, now, action, m.optInt("c"), 0, m.optInt("meta")))
+        for ((action, code, meta) in strokes(m.optInt("c"), m.optInt("meta"))) {
+            field.sendKeyEvent(KeyEvent(now, now, action, code, 0, meta))
         }
         keyPending = true
     }
