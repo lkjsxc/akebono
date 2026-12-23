@@ -102,12 +102,13 @@ func (g *guard) Accept() (net.Conn, error) {
 		}
 		c := &guarded{Conn: conn, in: g}
 		g.mu.Lock()
-		if len(g.conns) >= maxRelayConns {
-			if len(g.idle) == 0 {
-				g.mu.Unlock()
-				conn.Close()
-				continue
-			}
+		full := len(g.conns) >= maxRelayConns
+		if full && len(g.idle) == 0 {
+			g.mu.Unlock()
+			conn.Close()
+			continue
+		}
+		if full || len(g.idle) >= maxRelayIdle {
 			g.drop(g.idle[0])
 		}
 		g.conns[conn.RemoteAddr().String()] = c

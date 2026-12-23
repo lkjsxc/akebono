@@ -30,6 +30,7 @@ const (
 // Variables only so that tests need not fill them.
 var (
 	maxRelayConns = 1024
+	maxRelayIdle  = 256 // Of those, connections without an allocation.
 	relayIdle     = 30 * time.Second
 )
 

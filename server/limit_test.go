@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -359,5 +360,45 @@ func TestIdleRelayConnectionsMakeRoom(t *testing.T) {
 	}
 	if _, err := working.WriteTo([]byte("x"), &net.UDPAddr{IP: relayAddress, Port: 9}); err != nil {
 		t.Errorf("the working connection was closed: %v", err)
+	}
+}
+
+func TestIdleRelayConnectionsHaveTheirOwnLimit(t *testing.T) {
+	old := maxRelayIdle
+	maxRelayIdle = 2
+	defer func() { maxRelayIdle = old }()
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newGuard(inner)
+	defer g.Close()
+	connect := func() (near, far net.Conn) {
+		near, err := net.Dial("tcp", inner.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { near.Close() })
+		far, err = g.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return near, far
+	}
+	working, far := connect()
+	g.works(far.RemoteAddr(), true)
+	first, _ := connect()
+	second, _ := connect()
+	connect()
+	ended := func(c net.Conn) bool {
+		c.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		_, err := c.Read(make([]byte, 1))
+		return errors.Is(err, io.EOF)
+	}
+	if !ended(first) {
+		t.Error("the oldest idle connection was kept beyond the idle limit")
+	}
+	if ended(second) || ended(working) {
+		t.Error("a connection within the limits was closed")
 	}
 }
