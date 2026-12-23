@@ -27,6 +27,7 @@ import org.webrtc.AudioTrack
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
+import org.webrtc.HardwareVideoEncoderFactory
 import org.webrtc.MediaConstraints
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.SurfaceTextureHelper
@@ -78,6 +79,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
     override lateinit var factory: PeerConnectionFactory
     override lateinit var video: VideoTrack
     override lateinit var audio: AudioTrack
+    override lateinit var hardware: List<String>
     private lateinit var observer: org.webrtc.CapturerObserver
     private var projection: MediaProjection? = null
     internal var screen: ScreenSource? = null
@@ -101,6 +103,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
             .setUseHardwareAcousticEchoCanceler(false).setUseHardwareNoiseSuppressor(false)
             .setAudioBufferCallback(sound).createAudioDeviceModule()
         adm.setAudioRecordEnabled(false)
+        hardware = HardwareVideoEncoderFactory(egl.eglBaseContext, true, true).supportedCodecs.map { it.name }.distinct()
         factory = PeerConnectionFactory.builder().setAudioDeviceModule(adm)
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()

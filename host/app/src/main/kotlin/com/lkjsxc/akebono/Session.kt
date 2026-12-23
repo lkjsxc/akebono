@@ -1,6 +1,7 @@
 package com.lkjsxc.akebono
 
 import com.lkjsxc.akebono.media.ActionOrder
+import com.lkjsxc.akebono.media.Codecs
 import com.lkjsxc.akebono.media.MediaTiming
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +30,8 @@ class Session(val peer: String, private val host: Host) {
         val factory: PeerConnectionFactory
         val video: VideoTrack
         val audio: AudioTrack
+        /** Codecs this device encodes in hardware. */
+        val hardware: List<String>
         fun post(action: () -> Unit)
         fun send(peer: String, body: JSONObject)
         /** Tells the server this viewer has proved itself. It answers with the relay, for [relay]. */
@@ -136,7 +139,7 @@ class Session(val peer: String, private val host: Host) {
                         .put("sig", signed(Protocol.answer(viewerNonce, hostNonce, viewerKey, answer.description))))
                 }), answer)
             }, MediaConstraints())
-        }), SessionDescription(SessionDescription.Type.OFFER, sdp))
+        }), SessionDescription(SessionDescription.Type.OFFER, Codecs.prefer(sdp, host.hardware)))
     }
 
     /** Runs its results on the service handler and ends the session on failure. */
