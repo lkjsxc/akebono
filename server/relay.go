@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,7 +19,7 @@ import (
 
 const (
 	realm         = "akebono"
-	credentialTTL = time.Hour // For a new allocation; a running one outlives it.
+	credentialTTL = 12 * time.Hour // For a new allocation; a running one outlives it.
 	// A device allocates once for each of its networks.
 	maxAllocationsPerUser = 4
 	// Bytes a second, in one direction, for one end of one session. The picture is limited to 1.5 MB/s.
@@ -125,7 +126,7 @@ type enclosure struct {
 
 // user is whoever holds one credential: one end of one session.
 type user struct {
-	allocations int
+	allocations []*enclosed // Oldest first.
 	bytes       *bucket
 }
 
@@ -135,49 +136,48 @@ func (e *enclosure) knows(id string) bool {
 	return e.users[id] != nil
 }
 
-func (e *enclosure) enter(id string) (*user, error) {
+// enter returns what must make room: a phone that changed networks leaves dead allocations behind.
+func (e *enclosure) enter(c *enclosed) (oldest *enclosed) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	u := e.users[id]
+	u := e.users[c.id]
 	if u == nil {
 		u = &user{bytes: newBucket(relayRate, relayBurst)}
-		e.users[id] = u
+		e.users[c.id] = u
 	}
-	if u.allocations >= maxAllocationsPerUser {
-		return nil, errors.New("too many allocations for one credential")
+	if len(u.allocations) >= maxAllocationsPerUser {
+		oldest = u.allocations[0]
 	}
-	u.allocations++
-	return u, nil
+	u.allocations = append(u.allocations, c)
+	c.bytes = u.bytes
+	e.ports[c.port] = true
+	return oldest
 }
 
-// leave: e.mu is held.
-func (e *enclosure) leave(id string) {
-	if u := e.users[id]; u != nil {
-		if u.allocations--; u.allocations <= 0 {
-			delete(e.users, id)
-		}
+func (e *enclosure) leave(c *enclosed) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.ports, c.port)
+	u := e.users[c.id]
+	u.allocations = slices.DeleteFunc(u.allocations, func(other *enclosed) bool { return other == c })
+	if len(u.allocations) == 0 {
+		delete(e.users, c.id)
 	}
 }
 
 func (e *enclosure) Validate() error { return nil }
 
 func (e *enclosure) AllocatePacketConn(c turn.AllocateListenerConfig) (net.PacketConn, net.Addr, error) {
-	u, err := e.enter(c.UserID)
-	if err != nil {
-		return nil, nil, err
-	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
-		e.mu.Lock()
-		e.leave(c.UserID)
-		e.mu.Unlock()
 		return nil, nil, err
 	}
 	port := conn.LocalAddr().(*net.UDPAddr).Port
-	e.mu.Lock()
-	e.ports[port] = true
-	e.mu.Unlock()
-	return &enclosed{UDPConn: conn, in: e, port: port, id: c.UserID, bytes: u.bytes}, &net.UDPAddr{IP: relayAddress, Port: port}, nil
+	mine := &enclosed{UDPConn: conn, in: e, port: port, id: c.UserID}
+	if oldest := e.enter(mine); oldest != nil {
+		oldest.Close() // Its reader then ends the allocation.
+	}
+	return mine, &net.UDPAddr{IP: relayAddress, Port: port}, nil
 }
 
 func (e *enclosure) AllocateListener(turn.AllocateListenerConfig) (net.Listener, net.Addr, error) {
@@ -227,11 +227,6 @@ func (c *enclosed) ReadFrom(b []byte) (int, net.Addr, error) {
 }
 
 func (c *enclosed) Close() error {
-	c.once.Do(func() {
-		c.in.mu.Lock()
-		delete(c.in.ports, c.port)
-		c.in.leave(c.id)
-		c.in.mu.Unlock()
-	})
+	c.once.Do(func() { c.in.leave(c) })
 	return c.UDPConn.Close()
 }

@@ -6,11 +6,13 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"net/http"
 	"strings"
 	"sync"
@@ -24,8 +26,11 @@ const (
 	maxMessage        = 64 << 10
 	maxViewersPerHost = 8 // Accepted ones, and as many again that wait to be.
 	maxArriving       = 256
+	maxProof          = 24 << 10 // An offer is about 8 KB.
 	maxHosts          = 2000
+	maxPairing        = 10 * time.Minute
 	hostProofLabel    = "akebono-host-v1\n"
+	viewerProofLabel  = "akebono-viewer-v1\n"
 )
 
 // Variables only so that tests need not wait this long.
@@ -47,6 +52,11 @@ type envelope struct {
 	Nonce string          `json:"nonce,omitempty"`
 	Ice   []iceServer     `json:"ice,omitempty"`
 	Body  json.RawMessage `json:"body,omitempty"`
+	// From a host: the code this server asks for, the viewers it is paired with,
+	// and for how many more milliseconds it takes new ones.
+	Join string   `json:"join,omitempty"`
+	Keys []string `json:"keys,omitempty"`
+	Open int64    `json:"open,omitempty"`
 }
 
 type iceServer struct {
@@ -94,9 +104,21 @@ type viewer struct {
 type hostEntry struct {
 	*client
 	viewers map[string]*viewer
-	waiting queue
-	// What viewers the host has not accepted may send it, together.
-	strangers *bucket
+	// Only these reach the host, and anyone else while a pairing link is out. The host checks
+	// everything again itself; this keeps others from costing it battery, data and its place here.
+	keys     map[string]bool
+	open     time.Time
+	waiting  queue
+	arrivals *bucket
+}
+
+// admit takes the host's word for who may reach it. hub.mu is held, or the entry is not shared yet.
+func (e *hostEntry) admit(said envelope) {
+	e.keys = map[string]bool{}
+	for _, key := range said.Keys {
+		e.keys[key] = true
+	}
+	e.open = time.Now().Add(min(time.Duration(said.Open)*time.Millisecond, maxPairing))
 }
 
 type hub struct {
@@ -105,10 +127,11 @@ type hub struct {
 	arriving queue
 	relay    *relay
 	urls     iceURLs
+	join     string // Empty lets any host in.
 }
 
-func newHub(r *relay, urls iceURLs) *hub {
-	return &hub{hosts: map[string]*hostEntry{}, relay: r, urls: urls}
+func newHub(r *relay, urls iceURLs, join string) *hub {
+	return &hub{hosts: map[string]*hostEntry{}, relay: r, urls: urls, join: join}
 }
 
 func (h *hub) ice(id string) []iceServer {
@@ -136,18 +159,37 @@ func hostID(spki []byte) string {
 	return strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:]))[:26]
 }
 
-func verifyHost(key, sig, nonce string) (string, error) {
+func parseKey(key string) ([]byte, *ecdsa.PublicKey, error) {
 	spki, err := base64.RawURLEncoding.DecodeString(key)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 	parsed, err := x509.ParsePKIXPublicKey(spki)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 	public, ok := parsed.(*ecdsa.PublicKey)
 	if !ok || public.Curve != elliptic.P256() {
-		return "", errors.New("host key is not P-256")
+		return nil, nil, errors.New("key is not P-256")
+	}
+	return spki, public, nil
+}
+
+// verifyViewer: a browser signs r||s, not DER.
+func verifyViewer(key, sig, nonce, host string) bool {
+	_, public, err := parseKey(key)
+	raw, bad := base64.RawURLEncoding.DecodeString(sig)
+	if err != nil || bad != nil || len(raw) != 64 {
+		return false
+	}
+	digest := sha256.Sum256([]byte(viewerProofLabel + nonce + "\n" + host))
+	return ecdsa.Verify(public, digest[:], new(big.Int).SetBytes(raw[:32]), new(big.Int).SetBytes(raw[32:]))
+}
+
+func verifyHost(key, sig, nonce string) (string, error) {
+	spki, public, err := parseKey(key)
+	if err != nil {
+		return "", err
 	}
 	der, err := base64.RawURLEncoding.DecodeString(sig)
 	if err != nil {
@@ -201,9 +243,17 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 			conn.Close(websocket.StatusPolicyViolation, "host proof rejected")
 			return
 		}
-		h.runHost(ctx, id, c)
+		if subtle.ConstantTimeCompare([]byte(first.Join), []byte(h.join)) != 1 && h.join != "" {
+			conn.Close(websocket.StatusPolicyViolation, "this server asks for a join code")
+			return
+		}
+		h.runHost(ctx, id, first, c)
 	case "viewer":
-		h.runViewer(ctx, first.Host, c)
+		if !verifyViewer(first.Key, first.Sig, nonce, first.Host) {
+			conn.Close(websocket.StatusPolicyViolation, "viewer proof rejected")
+			return
+		}
+		h.runViewer(ctx, first.Host, first.Key, c)
 	default:
 		conn.Close(websocket.StatusPolicyViolation, "unknown role")
 	}
@@ -235,8 +285,9 @@ func (c *client) write(ctx context.Context) {
 	}
 }
 
-func (h *hub) runHost(ctx context.Context, id string, c *client) {
-	entry := &hostEntry{client: c, viewers: map[string]*viewer{}, strangers: newBucket(32<<10, 256<<10)}
+func (h *hub) runHost(ctx context.Context, id string, first envelope, c *client) {
+	entry := &hostEntry{client: c, viewers: map[string]*viewer{}, arrivals: newBucket(1, 20)}
+	entry.admit(first)
 	h.mu.Lock()
 	if old := h.hosts[id]; old != nil {
 		old.stop() // The same key reconnected; the newest connection wins.
@@ -266,6 +317,9 @@ func (h *hub) runHost(ctx context.Context, id string, c *client) {
 			return
 		}
 		h.mu.Lock()
+		if e.Type == "admit" {
+			entry.admit(e)
+		}
 		v := entry.viewers[e.Peer]
 		h.mu.Unlock()
 		if v == nil {
@@ -309,20 +363,33 @@ func (h *hub) accept(entry *hostEntry, peer string, v *viewer) {
 	v.send(envelope{Type: "ice", Ice: h.ice(peer + "v")})
 }
 
-func (h *hub) runViewer(ctx context.Context, id string, c *client) {
+func (h *hub) runViewer(ctx context.Context, id, key string, c *client) {
 	peer, v := randomID(), &viewer{client: c}
 	h.mu.Lock()
-	entry := h.hosts[id]
-	if entry != nil && entry.viewers != nil {
-		entry.viewers[peer] = v
+	entry, refusal := h.hosts[id], ""
+	switch {
+	case entry == nil || entry.viewers == nil:
+		refusal = "offline"
+	case entry.keys[key]:
+	case time.Now().After(entry.open):
+		refusal = "unpaired"
+	case !entry.arrivals.take(1):
+		refusal = "busy"
+	default:
 		entry.waiting.add(c, maxViewersPerHost)
-	} else {
-		entry = nil
+	}
+	// Only a viewer the host hears about gets a place, and only its leaving is told.
+	if refusal == "" && !entry.offer(envelope{Type: "viewer", Peer: peer}) {
+		entry.waiting.remove(c)
+		refusal = "busy"
+	}
+	if refusal == "" {
+		entry.viewers[peer] = v
 	}
 	h.mu.Unlock()
-	if entry == nil {
-		wsjson.Write(ctx, c.conn, envelope{Type: "offline"})
-		c.conn.Close(websocket.StatusNormalClosure, "offline")
+	if refusal != "" {
+		wsjson.Write(ctx, c.conn, envelope{Type: refusal})
+		c.conn.Close(websocket.StatusNormalClosure, refusal)
 		return
 	}
 	defer func() {
@@ -342,7 +409,6 @@ func (h *hub) runViewer(ctx context.Context, id string, c *client) {
 			c.stop()
 		}
 	}).Stop()
-	entry.send(envelope{Type: "viewer", Peer: peer})
 	c.send(envelope{Type: "ready"})
 	// Slowing the sender keeps the host's queue from filling, and its data plan from emptying.
 	messages, bytes := newBucket(10, 40), newBucket(8<<10, 64<<10)
@@ -351,11 +417,11 @@ func (h *hub) runViewer(ctx context.Context, id string, c *client) {
 		if wsjson.Read(ctx, c.conn, &e) != nil {
 			return
 		}
+		if len(e.Body) > maxProof && !accepted() {
+			return
+		}
 		messages.wait(ctx, 1)
 		bytes.wait(ctx, len(e.Body))
-		if !accepted() {
-			entry.strangers.wait(ctx, len(e.Body)+200)
-		}
 		if e.Type == "msg" && !entry.offer(envelope{Type: "msg", Peer: peer, Body: e.Body}) {
 			return
 		}

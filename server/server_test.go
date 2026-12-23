@@ -36,7 +36,7 @@ func testServer(t *testing.T) (string, *relay, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { r.Close() })
-	s := httptest.NewServer(routes(newHub(r, iceURLs{Relay: "turns:x"}), fstest.MapFS{"index.html": {Data: []byte("hi")}}))
+	s := httptest.NewServer(routes(newHub(r, iceURLs{Relay: "turns:x"}, ""), fstest.MapFS{"index.html": {Data: []byte("hi")}}))
 	t.Cleanup(s.Close)
 	return "ws" + strings.TrimPrefix(s.URL, "http") + "/ws", r, addr
 }
@@ -75,7 +75,7 @@ func hostHello(t *testing.T, key *ecdsa.PrivateKey, nonce string) envelope {
 		t.Fatal(err)
 	}
 	enc := base64.RawURLEncoding.EncodeToString
-	return envelope{Type: "host", Key: enc(spki), Sig: enc(sig)}
+	return envelope{Type: "host", Key: enc(spki), Sig: enc(sig), Keys: []string{me.key}}
 }
 
 func TestIntroducesViewerToHost(t *testing.T) {
@@ -87,8 +87,7 @@ func TestIntroducesViewerToHost(t *testing.T) {
 	wsjson.Write(ctx, host, hostHello(t, key, nonce))
 	id := read(t, ctx, host, "ready").Host
 
-	viewer, _ := dial(t, ctx, url)
-	wsjson.Write(ctx, viewer, envelope{Type: "viewer", Host: id})
+	viewer := newViewer(t, ctx, url, id)
 	read(t, ctx, viewer, "ready")
 	peer := read(t, ctx, host, "viewer").Peer
 	wsjson.Write(ctx, viewer, envelope{Type: "msg", Body: json.RawMessage(`{"a":1}`)})
@@ -121,8 +120,8 @@ func TestOfflineHost(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	url, _, _ := testServer(t)
-	viewer, _ := dial(t, ctx, url)
-	wsjson.Write(ctx, viewer, envelope{Type: "viewer", Host: "nobody"})
+	viewer, nonce := dial(t, ctx, url)
+	wsjson.Write(ctx, viewer, me.hello("nobody", nonce))
 	read(t, ctx, viewer, "offline")
 }
 
@@ -210,8 +209,7 @@ func TestIdleConnectionStillDelivers(t *testing.T) {
 	wsjson.Write(ctx, host, hostHello(t, key, nonce))
 	id := read(t, ctx, host, "ready").Host
 	time.Sleep(3 * writeWait)
-	viewer, _ := dial(t, ctx, url)
-	wsjson.Write(ctx, viewer, envelope{Type: "viewer", Host: id})
+	newViewer(t, ctx, url, id)
 	read(t, ctx, host, "viewer")
 }
 

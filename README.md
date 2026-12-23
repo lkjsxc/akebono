@@ -12,7 +12,7 @@ switched on in Accessibility settings, once; typing needs Android 13. Gamepads a
 
 ## Security
 
-Host and viewer hold private keys that cannot be exported, and sign every connection. Media and input are encrypted end to end
+Only paired viewers can reach the device through the server, and others only while a pairing link is out. Host and viewer hold private keys that cannot be exported, and sign every connection. Media and input are encrypted end to end
 (DTLS-SRTP); the relay carries only ciphertext. While someone is connected the device shows a notification and, with touch enabled, a red frame.
 
 While akebono's own screens are open on the device, viewers cannot touch or type, so none of them can let another one in. Removing a viewer
@@ -24,7 +24,9 @@ servers (`AKEBONO_STUN`, by default Cloudflare's and Google's) see both ends' IP
 ## Build
 
 - Server: `cd server && go test ./... && go build`. Settings are the `AKEBONO_*` variables in `server/main.go`. Its limits are per device,
-  viewer and relay credential, not per address, so that it can stand behind a proxy that hides addresses (`server/limit.go`).
-- Host app: `cd host && gradle :app:assembleDebug`. Point it at your server with `-Pakebono.server=https://example.org`.
+  viewer and relay credential, not per address, so that it can stand behind a proxy that hides addresses (`server/limit.go`). Set `AKEBONO_JOIN_FILE` to a file with a secret code
+  unless any device may use your server: without it a stranger can fill the relay.
+- Host app: `cd host && gradle :app:assembleDebug`. Point it at your server with `-Pakebono.server=https://example.org`, and
+  put the server's join code in the environment variable `AKEBONO_JOIN`.
 
 Apache-2.0. See `LICENSE` and `NOTICE`.

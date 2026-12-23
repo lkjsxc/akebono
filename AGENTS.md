@@ -3,7 +3,8 @@
 - `host/` Android app (Kotlin). `host/.../media/` is capture and sound; interface code does not reach into it.
 - `server/` Go: serves `server/web/`, introduces viewers to hosts, relays. It must never be able to read a session.
 - `server/web/` viewer, plain modules, no build step. `link.js` is the connection, `app.js` the interface, `words.js` all text (English, Japanese).
-- `Protocol.kt` and `link.js` build the same signed strings, and `Protocol.hostId`, `link.js` and `hub.go` the same host address. Change them together.
+- `Protocol.kt` and `link.js` build the same signed strings, and `Protocol.hostId`, `link.js` and `hub.go` the same host address. `link.js` and
+  `hub.go` share the viewer's proof to the server. Change them together.
 - Never commit secrets, private addresses or host names. This repository is public.
 - Do not copy GPL code (Sunshine, Moonlight).
 

@@ -11,7 +11,8 @@ import (
 
 // The front proxy hides client addresses, so no limit here can be per address.
 // They are per host, per viewer and per relay credential instead, and whoever
-// has not proved anything yet makes room for the next.
+// has not proved anything yet makes room for the next. What keeps strangers from filling the
+// rest is that hosts name their viewers, and that a server can ask hosts for a join code.
 
 // bucket allows rate units a second and burst at once.
 type bucket struct {

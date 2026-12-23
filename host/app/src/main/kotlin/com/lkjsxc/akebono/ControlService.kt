@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Display
 import android.view.KeyEvent
 import android.view.View
@@ -85,18 +86,18 @@ class ControlService : AccessibilityService() {
             "text", "key" -> if (Build.VERSION.SDK_INT >= 33) {
                 // Whoever types from afar has a keyboard; this one would only cover the picture.
                 if (!keyboardHidden) keyboardHidden = softKeyboardController.setShowMode(SHOW_MODE_HIDDEN)
-                typing.postAtTime({ if (!MainActivity.shown) type(m) }, from, 0)
+                typing.postAtTime({ if (!MainActivity.shown) type(m) }, from, SystemClock.uptimeMillis())
             }
         }
     }
 
     fun forget(from: Any) {
         typing.removeCallbacksAndMessages(from)
-        touches.releaseAll()
+        touches.drop()
     }
 
     /** For akebono's own screens: ends a press that began before they appeared. */
-    fun release() = touches.releaseAll()
+    fun release() = touches.drop()
 
     private var keyPending = false
 
@@ -110,7 +111,7 @@ class ControlService : AccessibilityService() {
             field.commitText(m.optString("s").take(4000), 1, null)
             return
         }
-        val now = android.os.SystemClock.uptimeMillis()
+        val now = SystemClock.uptimeMillis()
         for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
             field.sendKeyEvent(KeyEvent(now, now, action, m.optInt("c"), 0, m.optInt("meta")))
         }
@@ -146,6 +147,9 @@ class ControlService : AccessibilityService() {
             }
             pump()
         }
+
+        /** Lifts what is pressed; what has not touched the screen yet never will. */
+        fun drop() { fingers.values.removeIf { it.stroke == null }; releaseAll() }
 
         fun releaseAll() { fingers.values.forEach { it.lifting = true }; pump() }
 

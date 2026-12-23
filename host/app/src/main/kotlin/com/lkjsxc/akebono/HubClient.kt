@@ -12,6 +12,8 @@ import java.util.concurrent.TimeUnit
 /** Keeps this device reachable. Every callback runs on [handler]. */
 class HubClient(private val handler: Handler, private val listener: Listener) {
     interface Listener {
+        /** Adds who may reach this device: the paired keys, and for how long a pairing link is out. */
+        fun admission(message: JSONObject): JSONObject
         fun onReachable(reachable: Boolean)
         fun onMessage(message: JSONObject)
     }
@@ -41,7 +43,7 @@ class HubClient(private val handler: Handler, private val listener: Listener) {
     private fun receive(message: JSONObject) {
         when (message.getString("t")) {
             "nonce" -> send(
-                JSONObject().put("t", "host").put("key", Protocol.b64(Identity.spki))
+                listener.admission(JSONObject()).put("t", "host").put("join", BuildConfig.JOIN).put("key", Protocol.b64(Identity.spki))
                     .put("sig", Protocol.b64(Identity.sign(Protocol.hostProof(message.getString("nonce"))))),
             )
             "ready" -> { retry = 0; listener.onReachable(true) }
@@ -57,6 +59,8 @@ class HubClient(private val handler: Handler, private val listener: Listener) {
             if (!closed) handler.postDelayed(connect, minOf(60_000L, 1000L shl minOf(retry++, 6)))
         }
     }
+
+    fun admit() = send(listener.admission(JSONObject()).put("t", "admit"))
 
     fun send(message: JSONObject) { socket?.send(message.toString()) }
 

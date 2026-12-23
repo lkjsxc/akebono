@@ -77,8 +77,11 @@ export class Link extends EventTarget {
     const digest = async sdp => b64(await sha256(text.encode(sdp)));
 
     const handle = async message => {
-      if (message.t === 'nonce') return ws.send(JSON.stringify({ t: 'viewer', host: this.host }));
-      if (message.t === 'offline' || message.t === 'busy' || message.t === 'host-gone') { this.reason = message.t === 'busy' ? 'busy' : 'offline'; return this.live || this.close(this.reason); }
+      if (message.t === 'nonce') return ws.send(JSON.stringify({ t: 'viewer', host: this.host, key: me.key, sig: await signed('akebono-viewer-v1', message.nonce, this.host) }));
+      if (['offline', 'busy', 'unpaired', 'host-gone'].includes(message.t)) {
+        this.reason = message.t === 'host-gone' ? 'offline' : message.t === 'unpaired' && this.secret ? 'expired' : message.t;
+        return this.live || this.close(this.reason);
+      }
       if (message.t === 'ready') return send({ k: 'hello', key: me.key, nonce });
       // The host knows us, so the server lends the relay. Only from here on are addresses looked up and sent.
       if (message.t === 'ice') {

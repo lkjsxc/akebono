@@ -5,11 +5,18 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -24,11 +31,129 @@ func newHost(t *testing.T, ctx context.Context, url string) (*websocket.Conn, st
 	return host, read(t, ctx, host, "ready").Host
 }
 
+type person struct {
+	private *ecdsa.PrivateKey
+	key     string
+}
+
+func newPerson() person {
+	private, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	spki, _ := x509.MarshalPKIXPublicKey(&private.PublicKey)
+	return person{private, base64.RawURLEncoding.EncodeToString(spki)}
+}
+
+// me is paired with every host in these tests.
+var me = newPerson()
+
+func (p person) hello(id, nonce string) envelope {
+	digest := sha256.Sum256([]byte(viewerProofLabel + nonce + "\n" + id))
+	r, s, _ := ecdsa.Sign(rand.Reader, p.private, digest[:])
+	raw := make([]byte, 64)
+	r.FillBytes(raw[:32])
+	s.FillBytes(raw[32:])
+	return envelope{Type: "viewer", Host: id, Key: p.key, Sig: base64.RawURLEncoding.EncodeToString(raw)}
+}
+
+func (p person) visit(t *testing.T, ctx context.Context, url, id string) *websocket.Conn {
+	t.Helper()
+	viewer, nonce := dial(t, ctx, url)
+	wsjson.Write(ctx, viewer, p.hello(id, nonce))
+	return viewer
+}
+
 func newViewer(t *testing.T, ctx context.Context, url, id string) *websocket.Conn {
 	t.Helper()
-	viewer, _ := dial(t, ctx, url)
-	wsjson.Write(ctx, viewer, envelope{Type: "viewer", Host: id})
-	return viewer
+	return me.visit(t, ctx, url, id)
+}
+
+func TestOnlyPairedViewersReachTheHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	url, _, _ := testServer(t)
+	host, id := newHost(t, ctx, url)
+	stranger := newPerson()
+	read(t, ctx, stranger.visit(t, ctx, url, id), "unpaired")
+	// Naming a paired key does not help without that key.
+	thief, nonce := dial(t, ctx, url)
+	forged := stranger.hello(id, nonce)
+	forged.Key = me.key
+	wsjson.Write(ctx, thief, forged)
+	var e envelope
+	if err := wsjson.Read(ctx, thief, &e); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatalf("a forged proof was accepted: %+v %v", e, err)
+	}
+	wsjson.Write(ctx, host, envelope{Type: "admit", Keys: []string{me.key}, Open: 60_000})
+	time.Sleep(50 * time.Millisecond)
+	read(t, ctx, stranger.visit(t, ctx, url, id), "ready")
+	read(t, ctx, host, "viewer") // The first the host hears of anyone.
+	wsjson.Write(ctx, host, envelope{Type: "admit"})
+	time.Sleep(50 * time.Millisecond)
+	read(t, ctx, stranger.visit(t, ctx, url, id), "unpaired")
+	read(t, ctx, newViewer(t, ctx, url, id), "unpaired") // Removed.
+}
+
+// While a pairing link is out anyone with the address may knock. That must cost the owner nothing.
+func TestCrowdDuringPairingKeepsNobodyOut(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	url, _, _ := testServer(t)
+	host, id := newHost(t, ctx, url)
+	wsjson.Write(ctx, host, envelope{Type: "admit", Keys: []string{me.key}, Open: 60_000})
+	time.Sleep(50 * time.Millisecond)
+	stranger := newPerson()
+	var crowd sync.WaitGroup
+	for range 240 {
+		crowd.Go(func() {
+			c, _, err := websocket.Dial(ctx, url, nil)
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			var e envelope
+			wsjson.Read(ctx, c, &e)
+			wsjson.Write(ctx, c, stranger.hello(id, e.Nonce))
+			wsjson.Write(ctx, c, envelope{Type: "msg", Body: json.RawMessage(`"` + strings.Repeat("x", 60_000) + `"`)})
+			wsjson.Read(ctx, c, &e)
+		})
+	}
+	crowd.Wait()
+	viewer := newViewer(t, ctx, url, id)
+	read(t, ctx, viewer, "ready")
+	from := time.Now()
+	wsjson.Write(ctx, viewer, envelope{Type: "msg", Body: json.RawMessage(`"owner"`)})
+	for {
+		var e envelope
+		if err := wsjson.Read(ctx, host, &e); err != nil {
+			t.Fatalf("the host was dropped: %v", err)
+		}
+		if string(e.Body) == `"owner"` {
+			break
+		}
+	}
+	if took := time.Since(from); took > time.Second {
+		t.Fatalf("the owner waited %v", took)
+	}
+}
+
+func TestJoinCode(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, r, _ := testServer(t)
+	s := httptest.NewServer(routes(newHub(r, iceURLs{}, "a code of enough length"), fstest.MapFS{}))
+	defer s.Close()
+	url := "ws" + strings.TrimPrefix(s.URL, "http") + "/ws"
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	for _, code := range []string{"", "another", "a code of enough length"} {
+		host, nonce := dial(t, ctx, url)
+		hello := hostHello(t, key, nonce)
+		hello.Join = code
+		wsjson.Write(ctx, host, hello)
+		var e envelope
+		err := wsjson.Read(ctx, host, &e)
+		if let := err == nil && e.Type == "ready"; let != (code == "a code of enough length") {
+			t.Errorf("code %q: %+v %v", code, e, err)
+		}
+	}
 }
 
 // A flood slows the viewer that sends it. It never costs the host its connection.
@@ -61,9 +186,11 @@ func TestIdleViewersDoNotKeepTheOwnerOut(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	url, _, _ := testServer(t)
-	_, id := newHost(t, ctx, url)
-	for range maxViewersPerHost {
-		read(t, ctx, newViewer(t, ctx, url, id), "ready")
+	host, id := newHost(t, ctx, url)
+	wsjson.Write(ctx, host, envelope{Type: "admit", Keys: []string{me.key}, Open: 60_000})
+	time.Sleep(50 * time.Millisecond)
+	for range maxViewersPerHost + 2 {
+		read(t, ctx, newPerson().visit(t, ctx, url, id), "ready")
 	}
 	read(t, ctx, newViewer(t, ctx, url, id), "ready")
 }
@@ -110,13 +237,14 @@ func TestUnacceptedViewerIsLetGo(t *testing.T) {
 func TestOneCredentialIsNotAnOpenTunnel(t *testing.T) {
 	_, r, addr := testServer(t)
 	user, password := r.credentials("a")
-	for range maxAllocationsPerUser {
+	for range maxAllocationsPerUser + 2 {
 		if _, err := allocate(t, addr, user, password); err != nil {
-			t.Fatal(err)
+			t.Fatal(err) // The oldest makes room.
 		}
 	}
-	if _, err := allocate(t, addr, user, password); err == nil {
-		t.Fatal("no limit on allocations")
+	time.Sleep(100 * time.Millisecond)
+	if n := r.server.AllocationCount(); n != maxAllocationsPerUser {
+		t.Fatalf("%d allocations for one credential", n)
 	}
 	user, password = r.credentials("b")
 	a, err := allocate(t, addr, user, password)

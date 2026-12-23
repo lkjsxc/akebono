@@ -11,6 +11,8 @@ android {
         versionCode = 1
         versionName = "0.1"
         buildConfigField("String", "SERVER", "\"${providers.gradleProperty("akebono.server").getOrElse("https://akebono.lkjsxc.com")}\"")
+        // For a server that asks for one. It lets a device use that server; it opens no device.
+        buildConfigField("String", "JOIN", "\"${providers.environmentVariable("AKEBONO_JOIN").getOrElse("")}\"")
         ndk { abiFilters += providers.gradleProperty("akebono.abi").getOrElse("arm64-v8a,x86_64").split(",") }
     }
     buildFeatures { buildConfig = true }

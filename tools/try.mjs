@@ -99,11 +99,20 @@ await check('Backspace, arrows and select all', async () => {
   return [middle === 'Hello, 4x2' && text() === 'z', [middle, text()]];
 });
 
+await check('a burst of typing keeps its order', async () => {
+  await page.keyboard.press('Control+a'); await page.keyboard.press('Backspace');
+  await sleep(500);
+  const letters = 'the quick brown fox jumps over it';
+  await page.evaluate(s => { for (const c of s) { link().send({ k: 'text', s: c }); if (c === ' ') link().send({ k: 'key', c: 67, meta: 0 }); } }, letters);
+  await sleep(1500);
+  return [text() === letters.replaceAll(' ', ''), text()];
+});
+
 await check('sound is the 1 kHz tone', async () => { const heard = await page.evaluate(() => window.hear()); return [Math.abs(heard.hz - 1000) < 12 && heard.db > -50, heard]; });
 
 const shape = () => page.evaluate(() => { const v = document.querySelector('#screen'); return [v.videoWidth, v.videoHeight]; });
 await check('the device keyboard is out of the way', async () => {
-  const shown = adb('shell', 'dumpsys', 'input_method').match(/mInputShown=(\w+)/)?.[1];
+  const shown = adb('shell', 'dumpsys input_method | grep mInputShown').match(/mInputShown=(\w+)/)?.[1];
   return [shown === 'false', { shown }];
 });
 

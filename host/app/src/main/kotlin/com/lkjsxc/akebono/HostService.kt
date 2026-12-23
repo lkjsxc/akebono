@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.os.Looper
 import com.lkjsxc.akebono.media.PlaybackSound
 import com.lkjsxc.akebono.media.ScreenSource
+import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.AudioTrack
 import org.webrtc.DefaultVideoDecoderFactory
@@ -113,6 +114,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         }
         audio = factory.createAudioTrack("sound", factory.createAudioSource(plain))
         hub = HubClient(main, this).also { it.open() }
+        Pairing.onChange = { main.post { hub.admit() } }
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network, main)
         getSystemService(DisplayManager::class.java).registerDisplayListener(turned, main)
         ControlService.onChange = { main.post(::refresh) }
@@ -136,6 +138,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
             ANSWER -> answer(intent.getBooleanExtra("allow", false))
             REVOKE -> intent.getStringExtra("key")?.let { key ->
                 viewers.remove(key)
+                hub.admit()
                 sessions.values.filter { it.viewerKey == key }.forEach(::end)
             }
             STOP -> {
@@ -173,7 +176,15 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         refresh()
     }
 
-    override fun onReachable(reachable: Boolean) { state = state.copy(reachable = reachable); refresh() }
+    override fun onReachable(reachable: Boolean) {
+        // Without the server these can no longer finish, and it cannot say that they left.
+        if (!reachable) sessions.values.filter { !it.live }.forEach(::end)
+        state = state.copy(reachable = reachable)
+        refresh()
+    }
+
+    override fun admission(message: JSONObject): JSONObject =
+        message.put("keys", JSONArray(viewers.all().map { it.key })).put("open", Pairing.left(System.currentTimeMillis()))
 
     override fun onMessage(message: JSONObject) {
         val peer = message.optString("peer")
@@ -209,7 +220,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         question = null
         state = state.copy(asking = null)
         getSystemService(NotificationManager::class.java).cancel(ASK)
-        if (allow) viewers.put(Viewer(session.viewerKey, session.name, System.currentTimeMillis()))
+        if (allow) { viewers.put(Viewer(session.viewerKey, session.name, System.currentTimeMillis())); hub.admit() }
         reply(allow)
     }
 
@@ -288,10 +299,11 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(turned)
         ControlService.onChange = null
         MainActivity.onShown = null
+        Pairing.onChange = null
         current = null
         ControlService.instance?.showFrame(false)
         hub.close()
-        sessions.values.forEach { it.close() }
+        sessions.values.forEach { it.end(); ControlService.instance?.forget(it); it.close() }
         sessions.clear()
         stopSharing()
         video.dispose(); audio.dispose(); factory.dispose(); adm.release(); helper.dispose(); egl.release()

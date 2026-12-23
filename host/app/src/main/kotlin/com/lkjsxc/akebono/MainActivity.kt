@@ -89,8 +89,15 @@ class MainActivity : Activity() {
 
     // Not onStart and onStop: Android may call onStop seconds after these screens have gone.
     override fun onResume() { super.onResume(); count++; ControlService.instance?.release(); onShown?.invoke(); HostService.onState = { runOnUiThread(::draw) }; draw() }
-    override fun onPause() { super.onPause(); count--; onShown?.invoke(); HostService.onState = null }
-    override fun onStop() { super.onStop(); pairing?.dismiss() }
+    override fun onPause() {
+        super.onPause()
+        // Before viewers may touch again: these windows can still be on their way out. The question returns with the screen.
+        pairing?.dismiss()
+        asking?.dismiss(); asking = null
+        count--
+        onShown?.invoke()
+        HostService.onState = null
+    }
     override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) = draw()
 
     private fun draw() {
@@ -140,7 +147,7 @@ class MainActivity : Activity() {
     }
 
     private fun showQuestion(name: String?) {
-        if (name == null) { asking?.dismiss(); asking = null; return }
+        if (name == null || !shown) { asking?.dismiss(); asking = null; return }
         if (asking != null) return
         pairing?.dismiss()
         asking = sheet {
@@ -153,6 +160,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPairing() {
+        if (!shown) return
         val link = "${BuildConfig.SERVER}/#${Identity.id}.${Pairing.open(System.currentTimeMillis())}"
         pairing = sheet {
             addView(text(getString(R.string.pair_title), 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))

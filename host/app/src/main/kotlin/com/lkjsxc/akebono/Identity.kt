@@ -77,19 +77,25 @@ class Viewers(context: Context) {
 /** One open invitation at a time: usable once, for five minutes, and only in memory. */
 object Pairing {
     const val LIFETIME_MS = 5 * 60_000L
+    /** Called when a link goes out or is used up, on whichever thread did it. */
+    @Volatile var onChange: (() -> Unit)? = null
+
+    @Synchronized fun left(now: Long) = if (secret == null) 0 else maxOf(0, expires - now)
+
     private var secret: ByteArray? = null
     private var expires = 0L
 
-    @Synchronized fun open(now: Long): String {
+    fun open(now: Long): String {
         val fresh = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        secret = fresh
-        expires = now + LIFETIME_MS
+        synchronized(this) { secret = fresh; expires = now + LIFETIME_MS }
+        onChange?.invoke()
         return Protocol.b64(fresh)
     }
 
-    @Synchronized fun close() { secret = null }
+    fun redeem(proof: String, hostNonce: String, viewerKey: String, now: Long) =
+        check(proof, hostNonce, viewerKey, now).also { if (it) onChange?.invoke() }
 
-    @Synchronized fun redeem(proof: String, hostNonce: String, viewerKey: String, now: Long): Boolean {
+    @Synchronized private fun check(proof: String, hostNonce: String, viewerKey: String, now: Long): Boolean {
         val current = secret ?: return false
         if (now > expires) return false.also { secret = null }
         val given = runCatching { Protocol.unb64(proof) }.getOrNull() ?: return false
