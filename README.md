@@ -2,6 +2,8 @@
 
 See and control your Android device from a browser, on any network. The Android device is the host. No root.
 
+[Watch it](https://youtu.be/kSbgBnJQ3js): a browser in Canada controls an emulator in Japan (42 seconds, no sound).
+
 **Status: early.** Pairing, picture, sound, touch and typing run end to end on an Android 17 emulator. Nothing has been tried on a phone yet, so
 its hardware encoder, battery use and heat are unknown.
 
