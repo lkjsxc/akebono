@@ -53,6 +53,6 @@
     <string name="moonlight_allow">Moonlight を許可</string>
     <string name="moonlight_stop">Moonlight を停止</string>
     <string name="paired">ペアリング: %1$s</string>
-    <string name="pin_title">Moonlight に表示された PIN を入力</string>
+    <string name="pin_title">Moonlight の PIN を入力</string>
     <string name="pin_text">%1$s がペアリングを求めています。この端末の画面を見て操作できるようになります。</string>
 </resources>

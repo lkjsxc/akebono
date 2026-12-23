@@ -28,6 +28,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -184,6 +185,7 @@ class MainActivity : Activity() {
         pairing?.dismiss()
         val field = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
+            imeOptions = EditorInfo.IME_ACTION_DONE
             filters = arrayOf(InputFilter.LengthFilter(4))
             textSize = 34f
             letterSpacing = .3f
@@ -193,16 +195,25 @@ class MainActivity : Activity() {
             contentDescription = getString(R.string.pin_title)
         }
         val reply = { pin: String? -> HostService.send(this, HostService.PIN) { putExtra("pin", pin) } }
+        val allow = { if (field.text.length == 4) reply(field.text.toString()) else field.requestFocus() }
+        field.setOnEditorActionListener { _, _, _ -> allow(); true }
         typingPin = sheet {
             addView(text(getString(R.string.pin_title), 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
             addView(text(getString(R.string.pin_text, address), 16f, SOFT), space(top = 8))
             addView(field, space(top = 16))
-            addView(button(R.string.allow, true) { if (field.text.length == 4) reply(field.text.toString()) else field.requestFocus() }, space(top = 20))
+            addView(button(R.string.allow, true) { allow() }, space(top = 20))
             addView(button(R.string.refuse, false) { reply(null) }, space(top = 10))
+            // The keyboard is up from the start, and Android no longer moves a window out of its way.
+            setOnApplyWindowInsetsListener { view, insets ->
+                view.setPadding(dp(24), dp(28), dp(24), dp(28) + insets.getInsets(WindowInsets.Type.ime()).bottom)
+                insets
+            }
         }.apply {
             setCancelable(false)
             window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            @Suppress("DEPRECATION") // Without it the keyboard's height is not reported.
             window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            window?.setDecorFitsSystemWindows(false)
             show()
         }
         field.requestFocus()
