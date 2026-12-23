@@ -26,6 +26,21 @@ async function tour() {
   await page.click('[data-do=home]'); await page.waitForTimeout(1500);
 }
 try {
+  // A local test relay can run tools/shape.py on another port. Change only
+  // the viewer leg, leaving the phone and signaling server untouched.
+  if (process.env.TURN_PROXY_PORT) {
+    await page.addInitScript(port => {
+      const Native = window.RTCPeerConnection;
+      window.RTCPeerConnection = class extends Native {
+        constructor(config, ...args) {
+          for (const server of config.iceServers) {
+            server.urls = server.urls.map(url => url.replace(/^(turn:[^:]+:)\d+(?=\?transport=udp$)/, (_, prefix) => prefix + port));
+          }
+          super(config, ...args);
+        }
+      };
+    }, Number(process.env.TURN_PROXY_PORT));
+  }
   await page.goto(url);
   // Long enough for someone to press Allow on the device.
   await page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden, null, { timeout: 40000 });
