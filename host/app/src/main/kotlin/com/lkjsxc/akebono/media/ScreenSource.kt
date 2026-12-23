@@ -1,0 +1,77 @@
+package com.lkjsxc.akebono.media
+
+import android.content.Context
+import android.graphics.Point
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.projection.MediaProjection
+import android.view.Display
+import android.view.Surface
+import org.webrtc.CapturerObserver
+import org.webrtc.SurfaceTextureHelper
+
+/**
+ * The screen as WebRTC frames. Android allows one virtual display per consent,
+ * so it lives as long as the consent does and idles without a surface.
+ */
+class ScreenSource(
+    context: Context,
+    private val projection: MediaProjection,
+    private val helper: SurfaceTextureHelper,
+    private val observer: CapturerObserver,
+    private val longSide: Int = 1600,
+) {
+    private val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+    private val density = context.resources.configuration.densityDpi
+    private val surface = Surface(helper.surfaceTexture)
+    private var virtual: VirtualDisplay? = null
+    private var active = false
+
+    var size = measure()
+        private set
+
+    private fun measure(): Point {
+        val real = Point().also { @Suppress("DEPRECATION") display.getRealSize(it) }
+        val scale = minOf(1.0, longSide.toDouble() / maxOf(real.x, real.y))
+        // Hardware encoders want even sides; many want multiples of 16.
+        fun side(value: Int) = (value * scale / 16).toInt() * 16
+        return Point(side(real.x), side(real.y))
+    }
+
+    fun start() {
+        helper.setTextureSize(size.x, size.y)
+        helper.startListening { frame -> if (active) observer.onFrameCaptured(frame) }
+        virtual = projection.createVirtualDisplay(
+            "akebono", size.x, size.y, density, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, null, null, helper.handler,
+        )
+        observer.onCapturerStarted(true)
+    }
+
+    fun setActive(value: Boolean) {
+        if (active == value) return
+        active = value
+        virtual?.surface = if (value) surface else null
+    }
+
+    /** Returns true when the screen turned and the picture has a new shape. */
+    fun refreshSize(): Boolean {
+        val next = measure()
+        if (next == size) return false
+        size = next
+        helper.setTextureSize(next.x, next.y)
+        virtual?.resize(next.x, next.y, density)
+        return true
+    }
+
+    /** A still screen produces no frames; a new viewer needs one at once. */
+    fun repeatFrame() = helper.forceFrame()
+
+    fun stop() {
+        active = false
+        helper.stopListening()
+        virtual?.release()
+        virtual = null
+        surface.release()
+        observer.onCapturerStopped()
+    }
+}

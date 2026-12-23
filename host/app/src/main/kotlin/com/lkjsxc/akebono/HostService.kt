@@ -1,0 +1,286 @@
+package com.lkjsxc.akebono
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.hardware.display.DisplayManager
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import com.lkjsxc.akebono.media.PlaybackSound
+import com.lkjsxc.akebono.media.ScreenSource
+import org.json.JSONObject
+import org.webrtc.AudioTrack
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
+import org.webrtc.MediaConstraints
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoTrack
+import org.webrtc.audio.JavaAudioDeviceModule
+
+data class HostState(
+    val running: Boolean = false,
+    val reachable: Boolean = false,
+    val sharing: Boolean = false,
+    val connected: List<String> = emptyList(),
+    val asking: String? = null,
+)
+
+/** Stays reachable, holds the screen consent, and runs the sessions. All on the main thread. */
+class HostService : Service(), HubClient.Listener, Session.Host {
+    companion object {
+        private const val NOTE = 1
+        private const val ASK = 2
+        const val SHARE = "share"
+        const val ANSWER = "answer"
+        const val REVOKE = "revoke"
+        const val STOP = "stop"
+
+        var state = HostState()
+            private set(value) { field = value; onState?.invoke() }
+        var onState: (() -> Unit)? = null
+
+        fun start(context: Context) {
+            context.getSharedPreferences("host", MODE_PRIVATE).edit().putBoolean("on", true).apply()
+            context.startForegroundService(Intent(context, HostService::class.java))
+        }
+        fun send(context: Context, action: String, fill: Intent.() -> Unit = {}) {
+            context.startService(Intent(context, HostService::class.java).setAction(action).apply(fill))
+        }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val sessions = linkedMapOf<String, Session>()
+    private lateinit var viewers: Viewers
+    private lateinit var hub: HubClient
+    private lateinit var egl: EglBase
+    private lateinit var helper: SurfaceTextureHelper
+    private lateinit var adm: JavaAudioDeviceModule
+    private val sound = PlaybackSound()
+    override lateinit var factory: PeerConnectionFactory
+    override lateinit var video: VideoTrack
+    override lateinit var audio: AudioTrack
+    private lateinit var observer: org.webrtc.CapturerObserver
+    private var projection: MediaProjection? = null
+    private var screen: ScreenSource? = null
+    private var question: Pair<Session, (Boolean) -> Unit>? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
+            NotificationChannel("status", getString(R.string.channel_status), NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel("ask", getString(R.string.channel_ask), NotificationManager.IMPORTANCE_HIGH),
+        ))
+        startForeground(NOTE, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE.takeIf { android.os.Build.VERSION.SDK_INT >= 34 } ?: 0)
+        viewers = Viewers(this)
+        PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(this).createInitializationOptions())
+        egl = EglBase.create()
+        helper = SurfaceTextureHelper.create("akebono-screen", egl.eglBaseContext)
+        adm = JavaAudioDeviceModule.builder(this).setSampleRate(PlaybackSound.RATE).setUseStereoInput(true)
+            .setUseHardwareAcousticEchoCanceler(false).setUseHardwareNoiseSuppressor(false)
+            .setAudioBufferCallback(sound).createAudioDeviceModule()
+        adm.setAudioRecordEnabled(false)
+        factory = PeerConnectionFactory.builder().setAudioDeviceModule(adm)
+            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+            .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
+        val source = factory.createVideoSource(true)
+        observer = source.capturerObserver
+        video = factory.createVideoTrack("screen", source)
+        val plain = MediaConstraints().apply {
+            for (name in listOf("googEchoCancellation", "googAutoGainControl", "googNoiseSuppression", "googHighpassFilter")) {
+                mandatory += MediaConstraints.KeyValuePair(name, "false")
+            }
+        }
+        audio = factory.createAudioTrack("sound", factory.createAudioSource(plain))
+        hub = HubClient(main, this).also { it.open() }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network, main)
+        getSystemService(DisplayManager::class.java).registerDisplayListener(turned, main)
+        ControlService.onChange = { main.post(::refresh) }
+        refresh()
+    }
+
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = hub.hurry()
+    }
+    private val turned = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+        override fun onDisplayChanged(id: Int) { if (screen?.refreshSize() == true) tellAll() }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            SHARE -> share(intent)
+            ANSWER -> answer(intent.getBooleanExtra("allow", false))
+            REVOKE -> intent.getStringExtra("key")?.let { key ->
+                viewers.remove(key)
+                sessions.values.filter { it.viewerKey == key }.forEach(::end)
+            }
+            STOP -> {
+                getSharedPreferences("host", MODE_PRIVATE).edit().putBoolean("on", false).apply()
+                stopSelf()
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun share(intent: Intent) {
+        @Suppress("DEPRECATION")
+        val data = intent.getParcelableExtra<Intent>("data") ?: return
+        stopSharing()
+        startForeground(NOTE, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+            if (android.os.Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        val granted = getSystemService(MediaProjectionManager::class.java).getMediaProjection(intent.getIntExtra("code", 0), data) ?: return
+        granted.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() { if (projection === granted) stopSharing() }
+        }, main)
+        projection = granted
+        screen = ScreenSource(this, granted, helper, observer).also { it.start() }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            runCatching { sound.start(granted) }.onFailure { android.util.Log.w("akebono", "No playback sound", it) }
+        }
+        getSystemService(NotificationManager::class.java).cancel(ASK)
+        refresh()
+    }
+
+    private fun stopSharing() {
+        sound.stop()
+        screen?.stop()
+        screen = null
+        projection?.also { projection = null }?.stop()
+        refresh()
+    }
+
+    override fun onReachable(reachable: Boolean) { state = state.copy(reachable = reachable); refresh() }
+
+    override fun onMessage(message: JSONObject) {
+        val peer = message.optString("peer")
+        when (message.getString("t")) {
+            "viewer" -> sessions[peer] = Session(peer, message.getJSONArray("ice"), this)
+            "msg" -> sessions[peer]?.let { s -> runCatching { s.receive(message.getJSONObject("body")) }.onFailure { end(s) } }
+            // The picture does not depend on the server once it is live.
+            "viewer-gone" -> sessions[peer]?.let { if (!it.live) end(it) }
+        }
+    }
+
+    override fun post(action: () -> Unit) { main.post(action) }
+    override fun send(peer: String, body: JSONObject) = hub.send(JSONObject().put("t", "msg").put("peer", peer).put("body", body))
+    override fun isPaired(key: String) = viewers.knows(key)
+
+    override fun askToPair(session: Session, name: String, answer: (Boolean) -> Unit) {
+        question?.second?.invoke(false)
+        question = session to answer
+        state = state.copy(asking = name.ifEmpty { getString(R.string.unnamed) })
+        val reply = { allow: Boolean -> PendingIntent.getService(this, if (allow) 1 else 2,
+            Intent(this, HostService::class.java).setAction(ANSWER).putExtra("allow", allow), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
+        alert(getString(R.string.ask_title, state.asking), getString(R.string.ask_text), open()) {
+            addAction(Notification.Action.Builder(null, getString(R.string.refuse), reply(false)).build())
+            addAction(Notification.Action.Builder(null, getString(R.string.allow), reply(true)).setAuthenticationRequired(true).build())
+        }
+    }
+
+    private fun answer(allow: Boolean) {
+        val (session, reply) = question ?: return
+        question = null
+        state = state.copy(asking = null)
+        getSystemService(NotificationManager::class.java).cancel(ASK)
+        if (allow) viewers.put(Viewer(session.viewerKey, session.name, System.currentTimeMillis()))
+        reply(allow)
+    }
+
+    override fun onLive(session: Session) {
+        viewers.put(Viewer(session.viewerKey, session.name, System.currentTimeMillis()))
+        if (projection == null) {
+            val share = PendingIntent.getActivity(this, 3, Intent(this, ShareActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            alert(getString(R.string.share_title, session.name), getString(R.string.share_text), share)
+        }
+        refresh()
+        screen?.repeatFrame()
+    }
+
+    override fun onInput(message: JSONObject) {
+        if (message.optString("k") == "ping") return tellAll()
+        ControlService.instance?.input(message)
+    }
+
+    override fun end(session: Session) {
+        if (sessions.remove(session.peer) == null) return
+        if (question?.first === session) { question = null; state = state.copy(asking = null) }
+        // Not from inside one of the connection's own callbacks.
+        main.post { session.close() }
+        hub.send(JSONObject().put("t", "close").put("peer", session.peer))
+        refresh()
+    }
+
+    private fun refresh() {
+        val live = sessions.values.filter { it.live }
+        screen?.setActive(live.isNotEmpty())
+        ControlService.instance?.showFrame(live.isNotEmpty())
+        state = state.copy(running = true, sharing = projection != null, connected = live.map { it.name })
+        getSystemService(NotificationManager::class.java).notify(NOTE, note())
+        tellAll()
+    }
+
+    private fun tellAll() {
+        val size = screen?.size
+        val message = JSONObject().put("k", "state").put("sharing", projection != null)
+            .put("control", ControlService.instance != null).put("typing", android.os.Build.VERSION.SDK_INT >= 33)
+            .put("w", size?.x ?: 0).put("h", size?.y ?: 0)
+        sessions.values.filter { it.live }.forEach { it.tell(message) }
+    }
+
+    private fun open() = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+
+    private fun note(): Notification {
+        val names = state.connected
+        val title = when {
+            names.isNotEmpty() -> getString(R.string.note_connected, names.joinToString())
+            state.reachable -> getString(R.string.note_ready)
+            else -> getString(R.string.note_connecting)
+        }
+        val stop = PendingIntent.getService(this, 4, Intent(this, HostService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, "status").setSmallIcon(R.drawable.mark).setContentTitle(title).setOngoing(true)
+            .setColor(getColor(R.color.sun)).setContentIntent(open())
+            .addAction(Notification.Action.Builder(null, getString(R.string.turn_off), stop).build()).build()
+    }
+
+    private fun alert(title: String, text: String, tap: PendingIntent, more: Notification.Builder.() -> Unit = {}) =
+        getSystemService(NotificationManager::class.java).notify(ASK, Notification.Builder(this, "ask")
+            .setSmallIcon(R.drawable.mark).setContentTitle(title).setContentText(text).setColor(getColor(R.color.sun))
+            .setContentIntent(tap).setAutoCancel(true).apply(more).build())
+
+    override fun onDestroy() {
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(turned)
+        ControlService.onChange = null
+        ControlService.instance?.showFrame(false)
+        hub.close()
+        sessions.values.forEach { it.close() }
+        sessions.clear()
+        stopSharing()
+        video.dispose(); audio.dispose(); factory.dispose(); adm.release(); helper.dispose(); egl.release()
+        getSystemService(NotificationManager::class.java).cancelAll()
+        state = HostState()
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (context.getSharedPreferences("host", Context.MODE_PRIVATE).getBoolean("on", false)) HostService.start(context)
+    }
+}

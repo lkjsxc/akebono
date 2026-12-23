@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#f4efe6">
+<title>akebono</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main id="door">
+  <div id="sky" aria-hidden="true"><i></i></div>
+  <div id="words">
+    <h1 id="title"></h1>
+    <p id="detail" role="status"></p>
+    <ul id="devices"></ul>
+    <button id="action" hidden></button>
+  </div>
+</main>
+<section id="stage" hidden>
+  <div id="glass" tabindex="-1">
+    <video id="screen" autoplay playsinline muted disablepictureinpicture></video>
+    <p id="notice" role="status" hidden></p>
+  </div>
+  <nav id="dock">
+    <button data-do="back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span></span></button>
+    <button data-do="home"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/></svg><span></span></button>
+    <button data-do="recents"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span></span></button>
+    <hr>
+    <button data-do="keyboard"><svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10h.01M12 10h.01M17 10h.01M8.500 14h7"/></svg><span></span></button>
+    <button data-do="sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10z"/><path class="on" d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="off" d="M16 10l4 4M20 10l-4 4"/></svg><span></span></button>
+    <button data-do="full"><svg viewBox="0 0 24 24"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"/></svg><span></span></button>
+    <button data-do="leave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg><span></span></button>
+    <output id="delay"></output>
+  </nav>
+  <textarea id="keys" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+</section>
+</body>
+</html>

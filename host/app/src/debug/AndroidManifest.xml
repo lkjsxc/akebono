@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only so that a debug build can use a server on the developer's own machine. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

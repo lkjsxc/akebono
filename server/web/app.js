@@ -1,0 +1,193 @@
+import { hosts, Link } from './link.js';
+import { words } from './words.js';
+
+const $ = id => document.getElementById(id);
+const video = $('screen'), glass = $('glass'), keys = $('keys');
+const query = new URLSearchParams(location.search);
+let link, retry, attempt = 0, state = {}, current;
+
+for (const button of $('dock').querySelectorAll('button')) {
+  button.querySelector('span').textContent = words[button.dataset.do];
+}
+
+function door(name, rise, { action, run, devices = [] } = {}) {
+  $('door').hidden = false;
+  $('stage').hidden = true;
+  $('title').textContent = words[name] ?? words[`${name}Title`];
+  $('detail').textContent = words[`${name}Detail`];
+  $('sky').style.setProperty('--rise', rise);
+  $('action').hidden = !action;
+  $('action').textContent = action ?? '';
+  $('action').onclick = run;
+  $('devices').replaceChildren(...devices);
+}
+
+async function list() {
+  clearTimeout(retry);
+  history.replaceState(null, '', location.pathname + location.search);
+  const known = (await hosts.all()).sort((a, b) => b.seen - a.seen);
+  if (!known.length) return door('start', .12);
+  door('list', .5, { devices: known.map(host => {
+    const row = document.createElement('li'), go = document.createElement('button'), forget = document.createElement('button');
+    go.className = 'go';
+    go.append(words.device, Object.assign(document.createElement('small'), { textContent: `${words.last} ${new Date(host.seen).toLocaleString()}` }));
+    go.onclick = () => { attempt = 0; connect(host.id); };
+    forget.className = 'forget';
+    forget.textContent = words.forget;
+    forget.onclick = async () => { await hosts.remove(host.id); list(); };
+    row.append(go, forget);
+    return row;
+  }) });
+}
+
+function connect(host, secret) {
+  clearTimeout(retry);
+  link?.close('replaced');
+  current = host;
+  history.replaceState(null, '', `${location.pathname}${location.search}#${host}`);
+  if ($('stage').hidden && !attempt) door('connecting', .3);
+  const mine = link = new Link(host, secret, { relayOnly: query.get('path') === 'relay' });
+  const on = (type, run) => mine.addEventListener(type, event => { if (link === mine) run(event.detail); });
+  on('wait', () => door('wait', .55));
+  on('live', () => {
+    attempt = 0;
+    hosts.put({ id: host, seen: Date.now() });
+    $('door').hidden = true;
+    $('stage').hidden = false;
+    video.srcObject = mine.stream;
+    video.play().catch(() => {});
+    if (matchMedia('(pointer: fine)').matches) keys.focus({ preventScroll: true });
+    notice();
+  });
+  on('state', next => { state = next; notice(); });
+  on('lost', () => notice(words.lost));
+  on('closed', reason => {
+    if (reason === 'left') return list();
+    if (reason === 'lost' || reason === 'offline') {
+      if (reason === 'lost') notice(words.lost);
+      if (reason === 'offline') door('offline', .05, { action: words.all, run: list });
+      retry = setTimeout(() => connect(host), Math.min(15000, 500 * 2 ** attempt++));
+      return;
+    }
+    if (reason in words) door(reason, .05, { action: reason === 'failed' ? words.again : words.all, run: reason === 'failed' ? () => connect(host, secret) : list });
+  });
+}
+
+function notice(message) {
+  const say = message ?? (!state.k ? '' : !state.sharing ? words.asleep : !state.control ? words.viewOnly : '');
+  $('notice').textContent = say;
+  $('notice').hidden = !say;
+  video.style.opacity = state.k && !state.sharing ? 0 : 1;
+  if (say === words.viewOnly) setTimeout(() => { if ($('notice').textContent === say) $('notice').hidden = true; }, 6000);
+}
+
+// Pointer -------------------------------------------------------------------
+
+function place(event) {
+  const box = video.getBoundingClientRect();
+  const w = video.videoWidth || state.w || 1, h = video.videoHeight || state.h || 1;
+  const scale = Math.min(box.width / w, box.height / h);
+  return { x: (event.clientX - box.left - (box.width - w * scale) / 2) / (w * scale), y: (event.clientY - box.top - (box.height - h * scale) / 2) / (h * scale) };
+}
+const round = p => ({ x: +p.x.toFixed(4), y: +p.y.toFixed(4) });
+const inside = p => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+const held = new Map();
+let finger = 0;
+
+glass.addEventListener('pointerdown', event => {
+  event.preventDefault();
+  if (event.pointerType === 'mouse' && event.button === 2) return link.send({ k: 'go', to: 'back' });
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  if (event.pointerType === 'mouse') keys.focus({ preventScroll: true });
+  const p = place(event);
+  if (!inside(p)) return;
+  glass.setPointerCapture(event.pointerId);
+  const id = finger++ % 1000;
+  held.set(event.pointerId, id);
+  link.send({ k: 'd', i: id, ...round(p) });
+});
+glass.addEventListener('pointermove', event => {
+  const id = held.get(event.pointerId);
+  if (id !== undefined) link.send({ k: 'm', i: id, ...round(place(event)) });
+});
+for (const type of ['pointerup', 'pointercancel']) glass.addEventListener(type, event => {
+  const id = held.get(event.pointerId);
+  if (id === undefined) return;
+  held.delete(event.pointerId);
+  link.send({ k: 'u', i: id, ...round(place(event)) });
+});
+glass.addEventListener('contextmenu', event => event.preventDefault());
+
+// The wheel is a finger that follows it and lifts when it rests.
+let wheel;
+glass.addEventListener('wheel', event => {
+  event.preventDefault();
+  const unit = event.deltaMode === 1 ? 24 : 1, box = video.getBoundingClientRect();
+  if (!wheel) {
+    const p = place(event);
+    if (!inside(p)) return;
+    wheel = { id: finger++ % 1000, ...p };
+    link.send({ k: 'd', i: wheel.id, ...round(p) });
+  }
+  wheel.x -= event.deltaX * unit / box.width;
+  wheel.y -= event.deltaY * unit / box.height;
+  link.send({ k: 'm', i: wheel.id, ...round(wheel) });
+  const lift = () => { link.send({ k: 'u', i: wheel.id, ...round(wheel) }); wheel = null; };
+  clearTimeout(wheel.rest);
+  if (wheel.y < .03 || wheel.y > .97 || wheel.x < .03 || wheel.x > .97) lift(); else wheel.rest = setTimeout(lift, 90);
+}, { passive: false });
+
+// Keyboard ------------------------------------------------------------------
+
+const special = { Enter: 66, Backspace: 67, Tab: 61, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Delete: 112, Home: 122, End: 123, PageUp: 92, PageDown: 93 };
+keys.addEventListener('keydown', event => {
+  if (event.isComposing) return;
+  const command = event.ctrlKey || event.metaKey;
+  let code = special[event.key];
+  // Paste is left to the browser: it brings this device's clipboard as text.
+  if (!code && command && /^[acxz]$/i.test(event.key)) code = 29 + event.key.toLowerCase().charCodeAt(0) - 97;
+  if (event.key === 'Escape') link.send({ k: 'go', to: 'back' });
+  else if (code) link.send({ k: 'key', c: code, meta: (event.shiftKey ? 0x41 : 0) | (command ? 0x3000 : 0) | (event.altKey ? 0x12 : 0) });
+  else return;
+  event.preventDefault();
+});
+const typed = () => { if (keys.value) link.send({ k: 'text', s: keys.value }); keys.value = ''; };
+keys.addEventListener('input', event => { if (!event.isComposing) typed(); });
+keys.addEventListener('compositionend', typed);
+
+// Dock ----------------------------------------------------------------------
+
+function sound(on) {
+  video.muted = !on;
+  $('dock').querySelector('[data-do=sound]').setAttribute('aria-pressed', on);
+}
+sound(false);
+// Browsers allow sound only after a gesture; the first one turns it on.
+addEventListener('pointerup', event => { if (!event.target.closest('[data-do=sound]')) sound(true); }, { once: true });
+
+$('dock').addEventListener('click', event => {
+  const what = event.target.closest('button')?.dataset.do;
+  if (['back', 'home', 'recents'].includes(what)) link.send({ k: 'go', to: what });
+  if (what === 'keyboard') document.activeElement === keys && !matchMedia('(pointer: fine)').matches ? keys.blur() : keys.focus({ preventScroll: true });
+  if (what === 'sound') sound(video.muted);
+  if (what === 'full') document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.();
+  if (what === 'leave') link.close('left');
+});
+$('dock').addEventListener('pointerdown', event => event.preventDefault()); // Keep the keyboard open.
+addEventListener('blur', () => { held.clear(); link?.live && link.send({ k: 'x' }); });
+
+setInterval(async () => {
+  if (!link?.live || document.hidden) return;
+  const path = await link.path();
+  if (path) $('delay').textContent = `${Math.round(path.rtt)} ms\n${path.relayed ? words.relay : words.direct}`;
+}, 2000);
+
+if (query.has('measure')) import('./measure.js').then(m => { window.measure = (n, gap) => m.measure(link, video, n, gap); });
+
+function route() {
+  const [host, secret] = location.hash.slice(1).split('.');
+  attempt = 0;
+  if (/^[a-z2-7]{26}$/.test(host)) connect(host, secret); else list();
+}
+addEventListener('hashchange', route);
+route();

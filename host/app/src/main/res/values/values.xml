@@ -1,0 +1,7 @@
+<resources>
+    <string name="control_description">Lets the viewers you have paired touch and type on this device. akebono does not read what is on the screen through this permission.</string>
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <style name="Clear" parent="android:Theme.Translucent.NoTitleBar" />
+</resources>

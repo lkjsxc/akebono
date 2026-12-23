@@ -1,0 +1,179 @@
+package com.lkjsxc.akebono
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.webrtc.AudioTrack
+import org.webrtc.DataChannel
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.MediaStream
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpParameters
+import org.webrtc.RtpReceiver
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.VideoTrack
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+
+/**
+ * One viewer. No peer connection exists, and no address of this phone is sent,
+ * until the viewer has proved its key and is paired. Runs on the service handler.
+ */
+class Session(val peer: String, private val ice: JSONArray, private val host: Host) {
+    interface Host {
+        val factory: PeerConnectionFactory
+        val video: VideoTrack
+        val audio: AudioTrack
+        fun post(action: () -> Unit)
+        fun send(peer: String, body: JSONObject)
+        fun isPaired(key: String): Boolean
+        /** Asks the person holding the phone. */
+        fun askToPair(session: Session, name: String, answer: (Boolean) -> Unit)
+        fun onLive(session: Session)
+        fun onInput(message: JSONObject)
+        fun end(session: Session)
+    }
+
+    var viewerKey = ""; private set
+    var name = ""; private set
+    var live = false; private set
+    private val hostNonce = Protocol.b64(ByteArray(16).also { SecureRandom().nextBytes(it) })
+    private var viewerNonce = ""
+    private var asked = false
+    private var connection: PeerConnection? = null
+    private var actions: DataChannel? = null
+    private val early = mutableListOf<IceCandidate>()
+
+    fun receive(body: JSONObject) {
+        when (body.optString("k")) {
+            "hello" -> if (viewerKey.isEmpty()) challenge(body)
+            "offer" -> if (!asked) { asked = true; consider(body) }
+            "ice" -> body.optJSONObject("c")?.let {
+                val candidate = IceCandidate(it.optString("sdpMid"), it.optInt("sdpMLineIndex"), it.optString("candidate"))
+                val open = connection
+                if (open != null) open.addIceCandidate(candidate) else if (early.size < 64) early += candidate
+            }
+        }
+    }
+
+    private fun challenge(body: JSONObject) {
+        viewerKey = body.getString("key")
+        viewerNonce = body.getString("nonce")
+        host.send(peer, JSONObject().put("k", "challenge").put("key", Protocol.b64(Identity.spki)).put("nonce", hostNonce)
+            .put("sig", signed(Protocol.challenge(viewerNonce, hostNonce, viewerKey))))
+    }
+
+    private fun signed(text: String) = Protocol.b64(Protocol.derToRaw(Identity.sign(text)))
+
+    private fun consider(body: JSONObject) {
+        val sdp = body.getString("sdp")
+        name = body.optString("name").filter { !it.isISOControl() }.take(40)
+        if (viewerKey.isEmpty() || !Identity.verify(viewerKey, Protocol.offer(hostNonce, viewerNonce, Identity.id, sdp), body.getString("sig"))) {
+            return refuse("proof")
+        }
+        when {
+            host.isPaired(viewerKey) -> accept(sdp)
+            !body.has("pair") -> refuse("unpaired")
+            !Pairing.redeem(body.getString("pair"), hostNonce, viewerKey, System.currentTimeMillis()) -> refuse("expired")
+            else -> {
+                host.send(peer, JSONObject().put("k", "wait"))
+                host.askToPair(this, name) { allowed -> if (allowed) accept(sdp) else refuse("declined") }
+            }
+        }
+    }
+
+    private fun refuse(why: String) {
+        host.send(peer, JSONObject().put("k", "refused").put("why", why))
+        host.end(this)
+    }
+
+    private fun accept(sdp: String) {
+        val servers = (0 until ice.length()).map { ice.getJSONObject(it) }.map { entry ->
+            val urls = entry.getJSONArray("urls")
+            PeerConnection.IceServer.builder((0 until urls.length()).map(urls::getString))
+                .setUsername(entry.optString("username")).setPassword(entry.optString("credential")).createIceServer()
+        }
+        val config = PeerConnection.RTCConfiguration(servers).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+        }
+        val pc = host.factory.createPeerConnection(config, Observer()) ?: return refuse("failed")
+        connection = pc
+        pc.setRemoteDescription(Sdp({
+            val sender = pc.addTrack(host.video, listOf("akebono"))
+            pc.addTrack(host.audio, listOf("akebono"))
+            sender.parameters = sender.parameters.apply {
+                degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
+                encodings.forEach { it.maxBitrateBps = 12_000_000; it.maxFramerate = 60 }
+            }
+            early.forEach(pc::addIceCandidate)
+            early.clear()
+            pc.createAnswer(Sdp({}) { answer ->
+                pc.setLocalDescription(Sdp({
+                    host.send(peer, JSONObject().put("k", "answer").put("sdp", answer.description)
+                        .put("sig", signed(Protocol.answer(viewerNonce, hostNonce, viewerKey, answer.description))))
+                }), answer)
+            }, MediaConstraints())
+        }), SessionDescription(SessionDescription.Type.OFFER, sdp))
+    }
+
+    /** Runs its results on the service handler and ends the session on failure. */
+    private inner class Sdp(val set: () -> Unit, val created: (SessionDescription) -> Unit = {}) : SdpObserver {
+        override fun onCreateSuccess(description: SessionDescription) = host.post { created(description) }
+        override fun onSetSuccess() = host.post(set)
+        override fun onCreateFailure(error: String) = host.post { refuse("failed") }
+        override fun onSetFailure(error: String) = host.post { refuse("failed") }
+    }
+
+    private inner class Observer : PeerConnection.Observer {
+        override fun onIceCandidate(c: IceCandidate) = host.post {
+            host.send(peer, JSONObject().put("k", "ice").put("c", JSONObject()
+                .put("candidate", c.sdp).put("sdpMid", c.sdpMid).put("sdpMLineIndex", c.sdpMLineIndex)))
+        }
+        override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = host.post {
+            when (state) {
+                PeerConnection.PeerConnectionState.CONNECTED -> if (!live) { live = true; host.onLive(this@Session) }
+                PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> host.end(this@Session)
+                else -> {}
+            }
+        }
+        override fun onDataChannel(channel: DataChannel) {
+            channel.registerObserver(object : DataChannel.Observer {
+                override fun onBufferedAmountChange(previous: Long) {}
+                override fun onStateChange() {}
+                override fun onMessage(buffer: DataChannel.Buffer) {
+                    val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
+                    val message = runCatching { JSONObject(String(bytes)) }.getOrNull() ?: return
+                    host.post { if (live) host.onInput(message) }
+                }
+            })
+            if (channel.label() == "act") host.post { actions = channel; if (live) host.onLive(this@Session) }
+        }
+        override fun onSignalingChange(state: PeerConnection.SignalingState) {}
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
+        override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {}
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
+        override fun onAddStream(stream: MediaStream) {}
+        override fun onRemoveStream(stream: MediaStream) {}
+        override fun onRenegotiationNeeded() {}
+        override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {}
+    }
+
+    fun tell(message: JSONObject) {
+        val channel = actions ?: return
+        if (channel.state() == DataChannel.State.OPEN) {
+            channel.send(DataChannel.Buffer(ByteBuffer.wrap(message.toString().toByteArray()), false))
+        }
+    }
+
+    fun close() {
+        live = false
+        actions = null
+        connection?.dispose()
+        connection = null
+    }
+}

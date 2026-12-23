@@ -1,0 +1,100 @@
+package com.lkjsxc.akebono
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.PrivateKey
+import java.security.SecureRandom
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.X509EncodedKeySpec
+
+/** This device's key. It is created in the Android Keystore and cannot leave it. */
+object Identity {
+    private const val ALIAS = "akebono-host"
+    private val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    val spki: ByteArray by lazy {
+        if (!store.containsAlias(ALIAS)) {
+            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").run {
+                initialize(
+                    KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
+                        .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                        .setDigests(KeyProperties.DIGEST_SHA256).build(),
+                )
+                generateKeyPair()
+            }
+        }
+        store.getCertificate(ALIAS).publicKey.encoded
+    }
+    val id: String by lazy { Protocol.hostId(spki) }
+
+    fun sign(text: String): ByteArray = Signature.getInstance("SHA256withECDSA").run {
+        initSign(store.getKey(ALIAS, null) as PrivateKey)
+        update(text.toByteArray())
+        sign()
+    }
+
+    fun verify(viewerKey: String, text: String, rawSignature: String): Boolean = runCatching {
+        val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Protocol.unb64(viewerKey)))
+        Signature.getInstance("SHA256withECDSA").run {
+            initVerify(key)
+            update(text.toByteArray())
+            verify(Protocol.rawToDer(Protocol.unb64(rawSignature)))
+        }
+    }.getOrDefault(false)
+}
+
+data class Viewer(val key: String, val name: String, val lastSeen: Long)
+
+/** Paired viewers. Removing one here is what revokes it. */
+class Viewers(context: Context) {
+    private val prefs = context.getSharedPreferences("viewers", Context.MODE_PRIVATE)
+
+    @Synchronized fun all(): List<Viewer> {
+        val list = JSONArray(prefs.getString("list", "[]"))
+        return (0 until list.length()).map { list.getJSONObject(it) }
+            .map { Viewer(it.getString("key"), it.getString("name"), it.getLong("seen")) }
+    }
+
+    fun knows(key: String) = all().any { it.key == key }
+
+    @Synchronized fun put(viewer: Viewer) = save(all().filter { it.key != viewer.key } + viewer)
+    @Synchronized fun remove(key: String) = save(all().filter { it.key != key })
+
+    private fun save(list: List<Viewer>) {
+        val json = JSONArray(list.map { JSONObject().put("key", it.key).put("name", it.name).put("seen", it.lastSeen) })
+        prefs.edit().putString("list", json.toString()).commit()
+    }
+}
+
+/** One open invitation at a time: usable once, for five minutes, and only in memory. */
+object Pairing {
+    const val LIFETIME_MS = 5 * 60_000L
+    private var secret: ByteArray? = null
+    private var expires = 0L
+
+    @Synchronized fun open(now: Long): String {
+        val fresh = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        secret = fresh
+        expires = now + LIFETIME_MS
+        return Protocol.b64(fresh)
+    }
+
+    @Synchronized fun close() { secret = null }
+
+    @Synchronized fun redeem(proof: String, hostNonce: String, viewerKey: String, now: Long): Boolean {
+        val current = secret ?: return false
+        if (now > expires) return false.also { secret = null }
+        val given = runCatching { Protocol.unb64(proof) }.getOrNull() ?: return false
+        val valid = MessageDigest.isEqual(Protocol.pairProof(current, hostNonce, viewerKey), given)
+        if (valid) secret = null
+        return valid
+    }
+}

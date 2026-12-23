@@ -1,0 +1,284 @@
+package com.lkjsxc.akebono
+
+import android.Manifest
+import android.app.Activity
+import android.app.Dialog
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+
+private const val PAPER = 0xFFF4EFE6.toInt()
+private const val INK = 0xFF1F2A44.toInt()
+private const val SOFT = 0xFF667089.toInt()
+private const val LINE = 0xFFDCD4C6.toInt()
+private const val SUN = 0xFFD8432B.toInt()
+
+class MainActivity : Activity() {
+    private lateinit var sky: SkyView
+    private lateinit var head: TextView
+    private lateinit var sub: TextView
+    private lateinit var body: LinearLayout
+    private var pairing: Dialog? = null
+    private var asking: Dialog? = null
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        sky = SkyView(this)
+        head = text("", 34f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL))
+        sub = text("", 16f, SOFT)
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), 0, dp(24), dp(32))
+            addView(head)
+            addView(sub, space(top = 4))
+            addView(body)
+        }
+        val all = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(sky, LinearLayout.LayoutParams(MATCH_PARENT, dp(236)))
+            addView(page)
+        }
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(PAPER)
+            isFillViewport = true
+            addView(all)
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                view.setPadding(bars.left, 0, bars.right, bars.bottom)
+                insets
+            }
+        })
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    override fun onResume() { super.onResume(); HostService.onState = { runOnUiThread(::draw) }; draw() }
+    override fun onPause() { super.onPause(); HostService.onState = null }
+    override fun onStop() { super.onStop(); pairing?.dismiss() }
+    override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) = draw()
+
+    private fun draw() {
+        val s = HostService.state
+        val (title, detail) = when {
+            !s.running -> R.string.head_off to getString(R.string.sub_off)
+            s.connected.isNotEmpty() -> R.string.head_connected to s.connected.joinToString()
+            !s.reachable -> R.string.head_connecting to getString(R.string.sub_connecting)
+            s.sharing -> R.string.head_ready to getString(R.string.sub_ready)
+            else -> R.string.head_reachable to getString(R.string.sub_reachable)
+        }
+        head.setText(title)
+        sub.text = detail
+        sky.rise(when {
+            !s.running -> -0.35f
+            s.connected.isNotEmpty() -> 1.25f
+            !s.reachable -> 0f
+            s.sharing -> 0.72f
+            else -> 0.35f
+        })
+        body.removeAllViews()
+        if (!s.running) {
+            body.addView(button(R.string.turn_on, true) { HostService.start(this) }, space(top = 28))
+            return
+        }
+        if (!s.sharing) {
+            body.addView(button(R.string.share, true) { startActivity(Intent(this, ShareActivity::class.java)) }, space(top = 28))
+            body.addView(text(getString(R.string.share_note), 14f, SOFT), space(top = 10))
+        }
+        if (ControlService.instance == null) {
+            body.addView(need(R.string.control_off, R.string.control_text, R.string.control_open) {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            })
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            body.addView(need(R.string.sound_off, R.string.sound_text, R.string.sound_allow) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
+            })
+        }
+        body.addView(text(getString(R.string.viewers), 20f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)), space(top = 36))
+        val viewers = Viewers(this).all().sortedByDescending { it.lastSeen }
+        if (viewers.isEmpty()) body.addView(text(getString(R.string.no_viewers), 16f, SOFT), space(top = 6))
+        for (viewer in viewers) body.addView(row(viewer))
+        body.addView(button(R.string.pair, s.sharing) { showPairing() }, space(top = 20))
+        body.addView(button(R.string.turn_off, false) { HostService.send(this, HostService.STOP) }, space(top = 10))
+        showQuestion(s.asking)
+    }
+
+    private fun showQuestion(name: String?) {
+        if (name == null) { asking?.dismiss(); asking = null; return }
+        if (asking != null) return
+        pairing?.dismiss()
+        asking = sheet {
+            addView(text(getString(R.string.ask_title, name), 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
+            addView(text(getString(R.string.ask_text), 16f, SOFT), space(top = 8))
+            val reply = { allow: Boolean -> HostService.send(this@MainActivity, HostService.ANSWER) { putExtra("allow", allow) } }
+            addView(button(R.string.allow, true) { reply(true) }, space(top = 24))
+            addView(button(R.string.refuse, false) { reply(false) }, space(top = 10))
+        }.apply { setCancelable(false); show() }
+    }
+
+    private fun showPairing() {
+        val link = "${BuildConfig.SERVER}/#${Identity.id}.${Pairing.open(System.currentTimeMillis())}"
+        pairing = sheet {
+            addView(text(getString(R.string.pair_title), 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
+            addView(text(getString(R.string.pair_text), 16f, SOFT), space(top = 8))
+            addView(ImageView(context).apply {
+                setImageBitmap(qr(link))
+                contentDescription = getString(R.string.pair_title)
+            }, LinearLayout.LayoutParams(dp(232), dp(232)).apply { gravity = Gravity.CENTER; topMargin = dp(20) })
+            addView(button(R.string.pair_send, true) {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link), null))
+            }, space(top = 20))
+            addView(button(R.string.close, false) { pairing?.dismiss() }, space(top = 10))
+        }.apply {
+            // The link is a key: keep it out of screenshots and of the shared picture itself.
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            show()
+        }
+    }
+
+    private fun qr(content: String): Bitmap {
+        val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 0))
+        val scale = maxOf(1, dp(232) / matrix.width)
+        val size = matrix.width * scale
+        return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+            for (y in 0 until size) for (x in 0 until size) setPixel(x, y, if (matrix[x / scale, y / scale]) INK else PAPER)
+        }
+    }
+
+    private fun sheet(fill: LinearLayout.() -> Unit) = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar).apply {
+        setContentView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(28), dp(24), dp(28))
+            background = GradientDrawable().apply { setColor(PAPER); cornerRadii = FloatArray(8) { if (it < 4) dp(24).toFloat() else 0f } }
+            fill()
+        })
+        window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(MATCH_PARENT, WRAP_CONTENT)
+            setGravity(Gravity.BOTTOM)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.45f)
+        }
+    }
+
+    private fun row(viewer: Viewer) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(14), 0, dp(14))
+        val words = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(viewer.name.ifEmpty { getString(R.string.unnamed) }, 17f, INK))
+            addView(text(getString(R.string.seen, DateUtils.getRelativeTimeSpanString(viewer.lastSeen)), 14f, SOFT))
+        }
+        addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(link(R.string.remove) {
+            Viewers(this@MainActivity).remove(viewer.key)
+            HostService.send(this@MainActivity, HostService.REVOKE) { putExtra("key", viewer.key) }
+            draw()
+        })
+    }
+
+    private fun need(title: Int, detail: Int, action: Int, run: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(18), dp(16), dp(18), dp(6))
+        background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setStroke(dp(1), LINE) }
+        layoutParams = space(top = 20)
+        addView(text(getString(title), 17f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
+        addView(text(getString(detail), 15f, SOFT), space(top = 4))
+        addView(link(action, run), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+    }
+
+    private fun link(label: Int, run: () -> Unit) = text(getString(label), 16f, SUN, Typeface.create("sans-serif-medium", Typeface.NORMAL)).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minHeight = dp(48)
+        setOnClickListener { run() }
+        accessibilityDelegate = AsButton
+    }
+
+    private fun button(label: Int, main: Boolean, run: () -> Unit) =
+        text(getString(label), 17f, if (main) Color.WHITE else INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(54)
+            val shape = GradientDrawable().apply {
+                cornerRadius = dp(27).toFloat()
+                if (main) setColor(INK) else setStroke(dp(1), LINE)
+            }
+            val mask = GradientDrawable().apply { cornerRadius = dp(27).toFloat(); setColor(Color.WHITE) }
+            background = RippleDrawable(ColorStateList.valueOf(0x33888888), shape, mask)
+            setOnClickListener { run() }
+            accessibilityDelegate = AsButton
+        }
+
+    private object AsButton : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.className = "android.widget.Button"
+        }
+    }
+
+    private fun text(content: CharSequence, size: Float, color: Int, face: Typeface = Typeface.DEFAULT) = TextView(this).apply {
+        text = content
+        textSize = size
+        setTextColor(color)
+        typeface = face
+    }
+
+    private fun space(top: Int) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) }
+}
+
+/** The state as a sunrise: below the horizon when off, clear of it when someone is here. */
+class SkyView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var height = -0.35f
+    private var target = -0.35f
+
+    fun rise(to: Float) {
+        if (to == target) return
+        target = to
+        android.animation.ValueAnimator.ofFloat(height, to).apply {
+            duration = 900
+            interpolator = android.view.animation.DecelerateInterpolator(2f)
+            addUpdateListener { height = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val d = resources.displayMetrics.density
+        val horizon = getHeight() - 44 * d
+        val radius = 56 * d
+        canvas.save()
+        canvas.clipRect(0f, 0f, width.toFloat(), horizon)
+        paint.color = SUN
+        canvas.drawCircle(24 * d + radius, horizon + radius - height * 2 * radius, radius, paint)
+        canvas.restore()
+        paint.color = INK
+        canvas.drawRect(0f, horizon, width.toFloat(), horizon + 2 * d, paint)
+    }
+}

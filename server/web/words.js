@@ -1,0 +1,43 @@
+const en = {
+  startTitle: 'Your Android, from anywhere',
+  startDetail: 'Open akebono on the Android device, choose “Pair a viewer”, and scan its code with this device or open the link it sends.',
+  listTitle: 'Where to?', listDetail: 'Devices this browser is paired with.',
+  device: 'Android device', last: 'Last opened', forget: 'Forget',
+  connecting: 'Connecting…', connectingDetail: 'Finding the device.',
+  wait: 'Allow it on the device', waitDetail: 'A question is waiting on the Android device. Allow this browser there.',
+  offline: 'The device is not reachable', offlineDetail: 'It may be off or without a network, or akebono is turned off on it. This page keeps trying.',
+  busy: 'Too many viewers', busyDetail: 'Close one of the others and try again.',
+  unpaired: 'This browser is no longer paired', unpairedDetail: 'It was removed on the device. Pair it again to continue.',
+  expired: 'That link has been used or has expired', expiredDetail: 'Choose “Pair a viewer” on the device for a new one.',
+  declined: 'The device said no', declinedDetail: 'Pairing was refused there.',
+  proof: 'The device could not be verified', proofDetail: 'The connection was stopped because its key did not match. Do not continue on this network.',
+  failed: 'The connection did not start', failedDetail: 'Something went wrong while connecting.',
+  again: 'Try again', all: 'All devices', lost: 'Reconnecting…',
+  asleep: 'The screen is not shared. Tap the akebono notification on the device to share it.',
+  viewOnly: 'You can watch but not touch. Turn on akebono in Accessibility settings on the device.',
+  back: 'Back', home: 'Home', recents: 'Recents', keyboard: 'Keyboard', sound: 'Sound', full: 'Full screen', leave: 'Leave',
+  direct: 'direct', relay: 'relayed',
+};
+const ja = {
+  startTitle: '手もとのAndroidを、どこからでも',
+  startDetail: 'Android端末で akebono を開き、「ペアリングする」を選んでください。表示されたコードをこの端末で読み取るか、送られたリンクを開きます。',
+  listTitle: 'どの端末を開きますか', listDetail: 'このブラウザーとペアリング済みの端末です。',
+  device: 'Android端末', last: '最後に開いた日時', forget: '削除',
+  connecting: '接続しています…', connectingDetail: '端末を探しています。',
+  wait: '端末で許可してください', waitDetail: 'Android端末に確認が表示されています。このブラウザーを許可してください。',
+  offline: '端末につながりません', offlineDetail: '電源やネットワークが切れているか、端末の akebono がオフになっています。このまま接続を試し続けます。',
+  busy: '接続数がいっぱいです', busyDetail: 'ほかの接続を閉じてから、もう一度お試しください。',
+  unpaired: 'ペアリングが解除されています', unpairedDetail: '端末側で削除されました。続けるには、もう一度ペアリングしてください。',
+  expired: 'このリンクは使用済みか期限切れです', expiredDetail: '端末で「ペアリングする」を選び、新しいリンクを作ってください。',
+  declined: '端末で拒否されました', declinedDetail: 'ペアリングは行われていません。',
+  proof: '端末を確認できませんでした', proofDetail: '鍵が一致しないため接続を中止しました。このネットワークでは続けないでください。',
+  failed: '接続を開始できませんでした', failedDetail: '接続の途中で問題が起きました。',
+  again: 'もう一度試す', all: '端末の一覧', lost: '再接続しています…',
+  asleep: '画面が共有されていません。端末に届いた akebono の通知をタップして共有してください。',
+  viewOnly: '見るだけの状態です。操作するには、端末のユーザー補助の設定で akebono をオンにしてください。',
+  back: '戻る', home: 'ホーム', recents: '履歴', keyboard: 'キーボード', sound: '音', full: '全画面', leave: '終了',
+  direct: '直接', relay: '中継',
+};
+const japanese = navigator.language.startsWith('ja');
+document.documentElement.lang = japanese ? 'ja' : 'en';
+export const words = japanese ? ja : en;
