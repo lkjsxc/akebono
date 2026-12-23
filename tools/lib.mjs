@@ -14,6 +14,7 @@ export const check = async (name, test) => {
   try { [ok, detail] = await test(); } catch (e) { detail = String(e).split('\n')[0]; }
   results.push(ok);
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name}  ${detail === undefined ? '' : JSON.stringify(detail)}`);
+  if (!ok && name === 'picture') await finish(); // Nothing after it can pass, and each check would wait out its limit.
 };
 export const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.CHROMIUM, viewport: { width: 1100, height: 860 }, args: ['--autoplay-policy=no-user-gesture-required'] });
 export const page = context.pages()[0] ?? await context.newPage();
