@@ -1,5 +1,6 @@
 package com.lkjsxc.akebono
 
+import com.lkjsxc.akebono.media.ActionOrder
 import com.lkjsxc.akebono.media.MediaTiming
 import org.json.JSONArray
 import org.json.JSONObject
@@ -45,6 +46,7 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
     private var asked = false
     private var connection: PeerConnection? = null
     private var actions: DataChannel? = null
+    private val order = ActionOrder()
     private val early = mutableListOf<IceCandidate>()
 
     fun receive(body: JSONObject) {
@@ -148,7 +150,9 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
                 override fun onMessage(buffer: DataChannel.Buffer) {
                     val received = System.nanoTime()
                     val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
-                    val message = runCatching { JSONObject(String(bytes)) }.getOrNull() ?: return
+                    val packet = runCatching { JSONObject(String(bytes)) }.getOrNull() ?: return
+                    val copy = packet.optString("k") == "copy"
+                    val message = if (copy) packet.optJSONObject("action") ?: return else packet
                     host.post {
                         if (!live) return@post
                         val kind = message.optString("k")
@@ -156,6 +160,8 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
                             timing(message.optInt("seq"), received)
                             return@post
                         }
+                        if (copy && kind != "d" && kind != "u" && kind != "x") return@post
+                        if (!order.accept(message.optLong("order"), copy)) return@post
                         if (kind == "d" && MediaTiming.testing) {
                             MediaTiming.down(this@Session, message.optInt("i"), received)
                         }

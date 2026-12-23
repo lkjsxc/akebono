@@ -131,6 +131,7 @@ export class Link extends EventTarget {
     };
     pc.addTransceiver('video', { direction: 'recvonly' });
     pc.addTransceiver('audio', { direction: 'recvonly' });
+    this.order = 0;
     this.act = pc.createDataChannel('act');
     this.move = pc.createDataChannel('move', { ordered: false, maxRetransmits: 0 });
     this.act.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.k === 'state') this.say('state', m); };
@@ -146,7 +147,17 @@ export class Link extends EventTarget {
   send(message) {
     const channel = message.k === 'm' ? this.move : this.act;
     if (channel?.readyState !== 'open' || (message.k === 'm' && channel.bufferedAmount > 4096)) return;
-    channel.send(JSON.stringify(message));
+    if (channel === this.move || message.k === 'timing') return channel.send(JSON.stringify(message));
+    const action = { ...message, order: this.order + 1 };
+    channel.send(JSON.stringify(action));
+    this.order = action.order;
+    // Space the copy out so SCTP need not bundle it in the original datagram.
+    // Only a missing next action can be delivered by the unordered channel.
+    if (['d', 'u', 'x'].includes(action.k)) setTimeout(() => {
+      if (this.move.readyState === 'open' && this.move.bufferedAmount === 0) {
+        this.move.send(JSON.stringify({ k: 'copy', action }));
+      }
+    }, 8);
   }
 
   async path() {
