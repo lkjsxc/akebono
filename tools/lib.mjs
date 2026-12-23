@@ -18,6 +18,12 @@ export const check = async (name, test) => {
 export const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.CHROMIUM, viewport: { width: 1100, height: 860 }, args: ['--autoplay-policy=no-user-gesture-required'] });
 export const page = context.pages()[0] ?? await context.newPage();
 export const live = (timeout = 40000) => page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden && document.querySelector('#notice').hidden, null, { timeout });
+// Opens an address; a browser that has not opened the device before asks first.
+export const visit = async to => {
+  await page.goto('about:blank'); await page.goto(to);
+  await page.waitForFunction(() => document.querySelector('#title').textContent || !document.querySelector('#stage').hidden);
+  await page.getByText(/^(Connect|接続する)$/).click({ timeout: 500 }).catch(() => {});
+};
 export const finish = async () => {
   await page.screenshot({ path: `${out}.png` });
   await Promise.race([context.close(), sleep(3000)]);

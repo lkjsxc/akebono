@@ -1,6 +1,6 @@
 // What happens to a session when things around it change: life.mjs URL PROFILE OUT [ONLY]
 // Same needs as try.mjs, and AKEBONO_RESTART, a shell command that restarts the server. It leaves the browser paired.
-import { adb, check, finish, live, page, run, sleep, url } from './lib.mjs';
+import { adb, check, finish, live, page, run, sleep, url, visit } from './lib.mjs';
 const sh = command => run('bash', ['-c', command], 45000);
 const notice = () => page.evaluate(() => document.querySelector('#notice').hidden ? '' : document.querySelector('#notice').textContent);
 const title = () => page.evaluate(() => document.querySelector('#door').hidden ? '' : document.querySelector('#title').textContent);
@@ -10,15 +10,17 @@ const until = async (test, ms) => { const end = Date.now() + ms; while (Date.now
 
 const pair = async () => {
   const link = sh('tools/press --link').trim();
-  await page.goto('about:blank'); await page.goto(link.replace('/#', '/?measure#'));
+  adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.MainActivity');
+  await visit(link.replace('/#', '/?measure#'));
   await until(async () => /Allow it/.test(await title()), 8000);
   const asked = await title();
   sh('tools/press Allow');
+  adb('shell', 'input', 'keyevent', 'HOME');
   await live(10000);
   return [/Allow it/.test(asked), { asked }];
 };
 
-await page.goto(url);
+await visit(url);
 if (await until(async () => /no longer paired/.test(await title()), 2500)) await check('picture', pair);
 await check('picture', async () => { await live(); await sleep(800); return [await move() > 3]; });
 
@@ -45,10 +47,42 @@ await check('locking stops sharing and says so; sharing again brings the picture
   await sleep(600);
   sh('. tools/share.sh');
   await live(8000);
-  return [said && await move() > 3, { words }];
+  const each = [await move(), await move(), await move()], moved = each[1];
+  return [said && moved > 3, { words, each }];
 });
 
-await check('removing the viewer ends its session at once and keeps it out', async () => {
+await check('a viewer cannot press anything in akebono itself', async () => {
+  adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.MainActivity'); await sleep(1500);
+  const [x, y] = sh("tools/press --where 'Pair a viewer'").trim().split(' ').map(Number);
+  await page.evaluate(([x, y]) => { link().send({ k: 'd', i: 1, x, y }); setTimeout(() => link().send({ k: 'u', i: 1, x, y }), 60); }, [x, y]);
+  await sleep(1200);
+  let opened = true;
+  try { sh('tools/press Close'); } catch { opened = false; }
+  const words = await notice();
+  adb('shell', 'input', 'keyevent', 'HOME'); await sleep(1000);
+  return [!opened && x > 0 && y < 1 && words && !await notice(), { x, y, words }];
+});
+
+await check('typing ends with the viewer that typed', async () => {
+  const typed = () => adb('logcat', '-d', '-s', 'try:I', '-v', 'raw').split('\n').filter(l => l.includes('"k":"text"')).length;
+  adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.TryActivity'); await sleep(1500);
+  await page.evaluate(() => { link().send({ k: 'd', i: 2, x: .5, y: .07 }); link().send({ k: 'u', i: 2, x: .5, y: .07 }); });
+  await sleep(1000);
+  adb('logcat', '-c');
+  await page.evaluate(() => { for (let i = 0; i < 6000; i++) { link().send({ k: 'text', s: 'a' }); link().send({ k: 'key', c: 67, meta: 0 }); } });
+  await sleep(700);
+  sh('tools/press --revoke');
+  await sleep(500);
+  const before = typed(); await sleep(1500);
+  const after = typed();
+  return [before > 0 && after === before, { before, after }];
+});
+await check('pairing after that', pair);
+
+await check('removing a viewer that resists ends its session at once and keeps it out', async () => {
+  // Every new channel once made the host store this viewer again.
+  await page.evaluate(() => { const { pc } = link(); setInterval(() => { try { for (let i = 0; i < 5; i++) { const c = pc.createDataChannel('act'); setTimeout(() => c.close(), 300); } } catch {} }, 4); });
+  await sleep(500);
   adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.MainActivity'); await sleep(700);
   sh('tools/press Remove');
   const from = Date.now();

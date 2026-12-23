@@ -32,6 +32,7 @@ class ControlService : AccessibilityService() {
     private val typing by lazy { Handler(HandlerThread("akebono-typing").apply { start() }.looper) }
     private val touches = Touches()
     private var frame: View? = null
+    private var keyboardHidden = false
 
     override fun onServiceConnected() { instance = this; onChange?.invoke() }
     override fun onUnbind(intent: android.content.Intent?): Boolean {
@@ -64,10 +65,14 @@ class ControlService : AccessibilityService() {
             frame = null
             touches.releaseAll()
             softKeyboardController.showMode = SHOW_MODE_AUTO
+            keyboardHidden = false
         }
     }
 
-    fun input(m: JSONObject) = main.post {
+    /** On the main thread, as is [forget], so nothing from a viewer is still on its way here once it is forgotten. */
+    fun input(from: Any, m: JSONObject) {
+        // akebono's own screens decide who may connect. A viewer may leave them, but not press or type there.
+        if (MainActivity.shown && m.optString("k") != "go") return
         when (m.optString("k")) {
             "d", "m", "u" -> touches.add(m.getString("k"), m.optInt("i"), m.optDouble("x"), m.optDouble("y"))
             "x" -> touches.releaseAll()
@@ -79,11 +84,19 @@ class ControlService : AccessibilityService() {
             }
             "text", "key" -> if (Build.VERSION.SDK_INT >= 33) {
                 // Whoever types from afar has a keyboard; this one would only cover the picture.
-                softKeyboardController.showMode = SHOW_MODE_HIDDEN
-                typing.post { type(m) }
+                if (!keyboardHidden) keyboardHidden = softKeyboardController.setShowMode(SHOW_MODE_HIDDEN)
+                typing.postAtTime({ if (!MainActivity.shown) type(m) }, from, 0)
             }
         }
     }
+
+    fun forget(from: Any) {
+        typing.removeCallbacksAndMessages(from)
+        touches.releaseAll()
+    }
+
+    /** For akebono's own screens: ends a press that began before they appeared. */
+    fun release() = touches.releaseAll()
 
     private var keyPending = false
 

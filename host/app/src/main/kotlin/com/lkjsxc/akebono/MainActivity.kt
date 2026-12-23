@@ -39,6 +39,14 @@ private const val LINE = 0xFFDCD4C6.toInt()
 private const val SUN = 0xFFD8432B.toInt()
 
 class MainActivity : Activity() {
+    companion object {
+        /** While true, no viewer can touch or type: these screens decide who may connect. */
+        val shown get() = count > 0
+        // Two of these can overlap for a moment when one replaces the other.
+        @Volatile private var count = 0
+        var onShown: (() -> Unit)? = null
+    }
+
     private lateinit var sky: SkyView
     private lateinit var head: TextView
     private lateinit var sub: TextView
@@ -79,8 +87,9 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
-    override fun onResume() { super.onResume(); HostService.onState = { runOnUiThread(::draw) }; draw() }
-    override fun onPause() { super.onPause(); HostService.onState = null }
+    // Not onStart and onStop: Android may call onStop seconds after these screens have gone.
+    override fun onResume() { super.onResume(); count++; ControlService.instance?.release(); onShown?.invoke(); HostService.onState = { runOnUiThread(::draw) }; draw() }
+    override fun onPause() { super.onPause(); count--; onShown?.invoke(); HostService.onState = null }
     override fun onStop() { super.onStop(); pairing?.dismiss() }
     override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) = draw()
 

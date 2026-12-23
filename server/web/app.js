@@ -26,11 +26,14 @@ async function list() {
   clearTimeout(retry);
   history.replaceState(null, '', location.pathname + location.search);
   const known = (await hosts.all()).sort((a, b) => b.seen - a.seen);
+  const label = host => host.name || words.device;
+  // A device names itself, so two of one name are told apart by their addresses.
+  const twice = host => known.some(other => other !== host && label(other) === label(host));
   if (!known.length) return door('start', .12);
   door('list', .5, { devices: known.map(host => {
     const row = document.createElement('li'), go = document.createElement('button'), forget = document.createElement('button');
     go.className = 'go';
-    go.append(words.device, Object.assign(document.createElement('small'), { textContent: `${words.last} ${new Date(host.seen).toLocaleString()}` }));
+    go.append(twice(host) ? `${label(host)} (${host.id.slice(0, 4)})` : label(host), Object.assign(document.createElement('small'), { textContent: `${words.last} ${new Date(host.seen).toLocaleString()}` }));
     go.onclick = () => { attempt = 0; connect(host.id); };
     forget.className = 'forget';
     forget.textContent = words.forget;
@@ -51,7 +54,7 @@ function connect(host, secret) {
   on('wait', () => door('wait', .55));
   on('live', () => {
     attempt = 0;
-    hosts.put({ id: host, seen: Date.now() });
+    remember(host, {});
     $('door').hidden = true;
     $('stage').hidden = false;
     video.srcObject = mine.stream;
@@ -59,7 +62,7 @@ function connect(host, secret) {
     if (matchMedia('(pointer: fine)').matches) keys.focus({ preventScroll: true });
     notice();
   });
-  on('state', next => { state = next; notice(); });
+  on('state', next => { state = next; if (next.name) remember(host, { name: String(next.name).slice(0, 40) }); notice(); });
   on('lost', () => notice(words.lost));
   on('closed', reason => {
     if (reason === 'left') return list();
@@ -73,8 +76,23 @@ function connect(host, secret) {
   });
 }
 
+let remembering = Promise.resolve();
+function remember(id, more) {
+  return remembering = remembering.then(async () => {
+    const before = (await hosts.all()).find(host => host.id === id);
+    await hosts.put({ ...before, id, ...more, seen: Date.now() });
+  }).catch(() => {});
+}
+
+// Any page can link here, and whoever types into a screen should know whose it is.
+async function meet(host, secret) {
+  if ((await hosts.all()).some(known => known.id === host)) return connect(host, secret);
+  link?.close('replaced');
+  door('meet', .3, { action: words.connect, run: () => connect(host, secret) });
+}
+
 function notice(message) {
-  const say = message ?? (!state.k ? '' : !state.sharing ? words.asleep : !state.control ? words.viewOnly : '');
+  const say = message ?? (!state.k ? '' : !state.sharing ? words.asleep : !state.control ? words.viewOnly : state.own ? words.own : '');
   $('notice').textContent = say;
   $('notice').hidden = !say;
   video.style.opacity = state.k && !state.sharing ? 0 : 1;
@@ -182,12 +200,12 @@ setInterval(async () => {
   if (path) $('delay').textContent = `${Math.round(path.rtt)} ms\n${path.relayed ? words.relay : words.direct}`;
 }, 2000);
 
-if (query.has('measure')) import('./measure.js').then(m => { window.measure = (n, gap) => m.measure(link, video, n, gap); window.hear = () => m.hear(link); });
+if (query.has('measure')) import('./measure.js').then(m => { window.measure = (n, gap) => m.measure(link, video, n, gap); window.hear = () => m.hear(link); window.link = () => link; });
 
 function route() {
   const [host, secret] = location.hash.slice(1).split('.');
   attempt = 0;
-  if (/^[a-z2-7]{26}$/.test(host)) connect(host, secret); else list();
+  if (/^[a-z2-7]{26}$/.test(host)) meet(host, secret); else list();
 }
 addEventListener('hashchange', route);
 route();

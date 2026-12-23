@@ -3,6 +3,7 @@ const en = {
   startDetail: 'Open akebono on the Android device, choose “Pair a viewer”, and scan its code with this device or open the link it sends.',
   listTitle: 'Where to?', listDetail: 'Devices this browser is paired with.',
   device: 'Android device', last: 'Last opened', forget: 'Forget',
+  meetTitle: 'Is this your device?', meetDetail: 'This browser has not opened it before. Connect only if you just made this link on your own Android device.', connect: 'Connect',
   connecting: 'Connecting…', connectingDetail: 'Finding the device.',
   wait: 'Allow it on the device', waitDetail: 'A question is waiting on the Android device. Allow this browser there.',
   offline: 'The device is not reachable', offlineDetail: 'It may be off or without a network, or akebono is turned off on it. This page keeps trying.',
@@ -15,6 +16,7 @@ const en = {
   again: 'Try again', all: 'All devices', lost: 'Reconnecting…',
   asleep: 'The screen is not shared. Tap the akebono notification on the device to share it.',
   viewOnly: 'You can watch but not touch. Turn on akebono in Accessibility settings on the device.',
+  own: 'akebono on the device answers only to someone holding it. Press Home to leave it.',
   back: 'Back', home: 'Home', recents: 'Recents', keyboard: 'Keyboard', sound: 'Sound', full: 'Full screen', leave: 'Leave',
   direct: 'direct', relay: 'relayed',
 };
@@ -23,6 +25,7 @@ const ja = {
   startDetail: 'Android端末で akebono を開き、「ペアリングする」を選んでください。表示されたコードをこの端末で読み取るか、送られたリンクを開きます。',
   listTitle: 'どの端末を開きますか', listDetail: 'このブラウザーとペアリング済みの端末です。',
   device: 'Android端末', last: '最後に開いた日時', forget: '削除',
+  meetTitle: 'ご自分の端末ですか', meetDetail: 'このブラウザーで初めて開く端末です。ご自分のAndroid端末で今作ったリンクの場合だけ、接続してください。', connect: '接続する',
   connecting: '接続しています…', connectingDetail: '端末を探しています。',
   wait: '端末で許可してください', waitDetail: 'Android端末に確認が表示されています。このブラウザーを許可してください。',
   offline: '端末につながりません', offlineDetail: '電源やネットワークが切れているか、端末の akebono がオフになっています。このまま接続を試し続けます。',
@@ -35,6 +38,7 @@ const ja = {
   again: 'もう一度試す', all: '端末の一覧', lost: '再接続しています…',
   asleep: '画面が共有されていません。端末に届いた akebono の通知をタップして共有してください。',
   viewOnly: '見るだけの状態です。操作するには、端末のユーザー補助の設定で akebono をオンにしてください。',
+  own: '端末の akebono の画面は、端末を直接触らないと操作できません。「ホーム」で離れられます。',
   back: '戻る', home: 'ホーム', recents: '履歴', keyboard: 'キーボード', sound: '音', full: '全画面', leave: '終了',
   direct: '直接', relay: '中継',
 };

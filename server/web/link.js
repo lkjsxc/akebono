@@ -79,7 +79,12 @@ export class Link extends EventTarget {
     const handle = async message => {
       if (message.t === 'nonce') return ws.send(JSON.stringify({ t: 'viewer', host: this.host }));
       if (message.t === 'offline' || message.t === 'busy' || message.t === 'host-gone') { this.reason = message.t === 'busy' ? 'busy' : 'offline'; return this.live || this.close(this.reason); }
-      if (message.t === 'ready') { this.ice = message.ice ?? []; return send({ k: 'hello', key: me.key, nonce }); }
+      if (message.t === 'ready') return send({ k: 'hello', key: me.key, nonce });
+      // The host knows us, so the server lends the relay. Only from here on are addresses looked up and sent.
+      if (message.t === 'ice') {
+        this.pc.setConfiguration({ ...this.pc.getConfiguration(), iceServers: message.ice });
+        return this.pc.setLocalDescription(this.offered);
+      }
       const body = message.body;
       if (body.k === 'challenge') {
         const spki = unb64(body.key);
@@ -95,8 +100,6 @@ export class Link extends EventTarget {
           offer.pair = b64(await crypto.subtle.sign('HMAC', mac, text.encode(`akebono-pair-v1\n${hostNonce}\n${me.key}`)));
         }
         send(offer);
-        this.offered = true;
-        this.waiting.splice(0).forEach(c => send({ k: 'ice', c }));
       } else if (body.k === 'wait') this.say('wait');
       else if (body.k === 'refused') this.close(body.why);
       else if (body.k === 'answer') {
@@ -111,13 +114,10 @@ export class Link extends EventTarget {
   }
 
   async offer(send) {
-    this.waiting = [];
     this.early = [];
-    const pc = this.pc = new RTCPeerConnection({ iceServers: this.ice, bundlePolicy: 'max-bundle', iceTransportPolicy: this.relayOnly ? 'relay' : 'all' });
+    const pc = this.pc = new RTCPeerConnection({ bundlePolicy: 'max-bundle', iceTransportPolicy: this.relayOnly ? 'relay' : 'all' });
     pc.onicecandidate = ({ candidate }) => {
-      if (!candidate?.candidate) return;
-      const c = candidate.toJSON();
-      if (this.offered) send({ k: 'ice', c }); else this.waiting.push(c);
+      if (candidate?.candidate) send({ k: 'ice', c: candidate.toJSON() });
     };
     pc.ontrack = ({ track, receiver }) => {
       // Show each frame as soon as it can be decoded.
@@ -137,8 +137,8 @@ export class Link extends EventTarget {
     this.act.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.k === 'state') this.say('state', m); };
     this.act.onopen = () => this.act.send('{"k":"ping"}');
     this.act.onclose = () => this.close('lost');
-    await pc.setLocalDescription();
-    return pc.localDescription.sdp;
+    this.offered = await pc.createOffer();
+    return this.offered.sdp;
   }
 
   up() { this.live = true; this.say('live'); }

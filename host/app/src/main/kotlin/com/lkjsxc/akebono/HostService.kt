@@ -112,6 +112,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network, main)
         getSystemService(DisplayManager::class.java).registerDisplayListener(turned, main)
         ControlService.onChange = { main.post(::refresh) }
+        MainActivity.onShown = { tellAll() }
         refresh()
     }
 
@@ -172,7 +173,9 @@ class HostService : Service(), HubClient.Listener, Session.Host {
     override fun onMessage(message: JSONObject) {
         val peer = message.optString("peer")
         when (message.getString("t")) {
-            "viewer" -> sessions[peer] = Session(peer, message.getJSONArray("ice"), this)
+            // Never in place of a session already there: that one could then no longer be ended.
+            "viewer" -> if (peer !in sessions) sessions[peer] = Session(peer, this)
+            "ice" -> sessions[peer]?.let { s -> runCatching { s.relay(message.getJSONArray("ice")) }.onFailure { end(s) } }
             "msg" -> sessions[peer]?.let { s -> runCatching { s.receive(message.getJSONObject("body")) }.onFailure { end(s) } }
             // The picture does not depend on the server once it is live.
             "viewer-gone" -> sessions[peer]?.let { if (!it.live) end(it) }
@@ -181,17 +184,18 @@ class HostService : Service(), HubClient.Listener, Session.Host {
 
     override fun post(action: () -> Unit) { main.post(action) }
     override fun send(peer: String, body: JSONObject) = hub.send(JSONObject().put("t", "msg").put("peer", peer).put("body", body))
+    override fun vouch(session: Session) = hub.send(JSONObject().put("t", "accept").put("peer", session.peer))
     override fun isPaired(key: String) = viewers.knows(key)
 
     override fun askToPair(session: Session, name: String, answer: (Boolean) -> Unit) {
         question?.second?.invoke(false)
         question = session to answer
         state = state.copy(asking = name.ifEmpty { getString(R.string.unnamed) })
-        val reply = { allow: Boolean -> PendingIntent.getService(this, if (allow) 1 else 2,
-            Intent(this, HostService::class.java).setAction(ANSWER).putExtra("allow", allow), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
+        // Allowing is possible only in akebono itself, where a viewer already connected cannot press it.
+        val refuse = PendingIntent.getService(this, 2, Intent(this, HostService::class.java).setAction(ANSWER).putExtra("allow", false),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         alert(getString(R.string.ask_title, state.asking), getString(R.string.ask_text), open()) {
-            addAction(Notification.Action.Builder(null, getString(R.string.refuse), reply(false)).build())
-            addAction(Notification.Action.Builder(null, getString(R.string.allow), reply(true)).setAuthenticationRequired(true).build())
+            addAction(Notification.Action.Builder(null, getString(R.string.refuse), refuse).build())
         }
     }
 
@@ -205,6 +209,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
     }
 
     override fun onLive(session: Session) {
+        if (sessions[session.peer] !== session || !viewers.knows(session.viewerKey)) return end(session)
         viewers.put(Viewer(session.viewerKey, session.name, System.currentTimeMillis()))
         if (projection == null) {
             val share = PendingIntent.getActivity(this, 3, Intent(this, ShareActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -214,13 +219,16 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         screen?.repeatFrame()
     }
 
-    override fun onInput(message: JSONObject) {
+    override fun onInput(session: Session, message: JSONObject) {
         if (message.optString("k") == "ping") return tellAll()
-        ControlService.instance?.input(message)
+        ControlService.instance?.input(session, message)
     }
 
     override fun end(session: Session) {
-        if (sessions.remove(session.peer) == null) return
+        session.end()
+        if (sessions[session.peer] !== session) return
+        sessions.remove(session.peer)
+        ControlService.instance?.forget(session)
         if (question?.first === session) { question = null; state = state.copy(asking = null) }
         // Not from inside one of the connection's own callbacks.
         main.post { session.close() }
@@ -237,10 +245,15 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         tellAll()
     }
 
+    private val deviceName by lazy {
+        android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.take(40) ?: android.os.Build.MODEL
+    }
+
     private fun tellAll() {
         val size = screen?.size
         val message = JSONObject().put("k", "state").put("sharing", projection != null)
             .put("control", ControlService.instance != null).put("typing", android.os.Build.VERSION.SDK_INT >= 33)
+            .put("own", MainActivity.shown).put("name", deviceName)
             .put("w", size?.x ?: 0).put("h", size?.y ?: 0)
         sessions.values.filter { it.live }.forEach { it.tell(message) }
     }
@@ -269,6 +282,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(turned)
         ControlService.onChange = null
+        MainActivity.onShown = null
         ControlService.instance?.showFrame(false)
         hub.close()
         sessions.values.forEach { it.close() }

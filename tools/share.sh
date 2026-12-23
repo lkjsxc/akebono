@@ -6,4 +6,5 @@ sleep .3; tools/press 'Turn on' 2>/dev/null
 until_ok tools/press 'Share the screen'
 until_ok tools/tap 'Share screen'
 until_ok adb shell 'dumpsys media_projection | grep -q com.lkjsxc.akebono'
+adb shell input keyevent HOME # A viewer cannot touch akebono itself.
 tools/press --link | sed "s/\.[^.]*$//" > $R/host-url

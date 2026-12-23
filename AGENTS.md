@@ -13,4 +13,4 @@ End to end on an emulator, through `tools/desktop` (needs `AKEBONO_BUILD_HOST`):
 `tools/ice.mjs` shows why a connection does not form. The relay must be tested with `?path=relay`: that is the only path where both ends need it.
 Delay: open `DelayActivity` with adb, then `view.mjs URL PROFILE OUT measure 60`.
 Press akebono's own buttons with `tools/press`, Android's with `tools/tap`: its `uiautomator dump` suspends accessibility services for a moment,
-which changes akebono's screen and stops its touch input.
+which changes akebono's screen and stops its touch input. Viewers cannot touch or type while `MainActivity` is in front: press Home first.

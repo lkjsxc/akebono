@@ -2,8 +2,8 @@
 
 See and control your Android device from a browser, on any network. The Android device is the host. No root.
 
-**Status: early.** Pairing, the picture and touch run end to end on an Android 17 emulator, on one machine. Sound and typing are written but
-not yet tested, and nothing has been tried on a phone or between two networks.
+**Status: early.** Pairing, picture, sound, touch and typing run end to end on an Android 17 emulator, directly and through the relay, on one
+machine. Nothing has been tried on a phone or between two networks yet.
 
 ## What Android asks
 
@@ -15,12 +15,16 @@ switched on in Accessibility settings, once; typing needs Android 13. Gamepads a
 Host and viewer hold private keys that cannot be exported, and sign every connection. Media and input are encrypted end to end
 (DTLS-SRTP); the relay carries only ciphertext. While someone is connected the device shows a notification and, with touch enabled, a red frame.
 
+While akebono's own screens are open on the device, viewers cannot touch or type, so none of them can let another one in. Removing a viewer
+ends its session at once.
+
 Two things to know: the server delivers the viewer page, so you must trust whoever runs it not to alter that page; and the STUN
 servers (`AKEBONO_STUN`, by default Cloudflare's and Google's) see both ends' IP addresses, never the content.
 
 ## Build
 
-- Server: `cd server && go test ./... && go build`. Settings are the `AKEBONO_*` variables in `server/main.go`.
+- Server: `cd server && go test ./... && go build`. Settings are the `AKEBONO_*` variables in `server/main.go`. Its limits are per device,
+  viewer and relay credential, not per address, so that it can stand behind a proxy that hides addresses (`server/limit.go`).
 - Host app: `cd host && gradle :app:assembleDebug`. Point it at your server with `-Pakebono.server=https://example.org`.
 
 Apache-2.0. See `LICENSE` and `NOTICE`.

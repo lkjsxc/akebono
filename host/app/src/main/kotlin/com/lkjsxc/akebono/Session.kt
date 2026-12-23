@@ -18,35 +18,42 @@ import org.webrtc.SessionDescription
 import org.webrtc.VideoTrack
 import java.nio.ByteBuffer
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * One viewer. No peer connection exists, and no address of this phone is sent,
  * until the viewer has proved its key and is paired. Runs on the service handler.
  */
-class Session(val peer: String, private val ice: JSONArray, private val host: Host) {
+class Session(val peer: String, private val host: Host) {
     interface Host {
         val factory: PeerConnectionFactory
         val video: VideoTrack
         val audio: AudioTrack
         fun post(action: () -> Unit)
         fun send(peer: String, body: JSONObject)
+        /** Tells the server this viewer has proved itself. It answers with the relay, for [relay]. */
+        fun vouch(session: Session)
         fun isPaired(key: String): Boolean
         /** Asks the person holding the phone. */
         fun askToPair(session: Session, name: String, answer: (Boolean) -> Unit)
         fun onLive(session: Session)
-        fun onInput(message: JSONObject)
+        fun onInput(session: Session, message: JSONObject)
         fun end(session: Session)
     }
 
     var viewerKey = ""; private set
     var name = ""; private set
     var live = false; private set
+    private var ended = false
+    private var ice: JSONArray? = null
+    private var allowed: String? = null
     private val hostNonce = Protocol.b64(ByteArray(16).also { SecureRandom().nextBytes(it) })
     private var viewerNonce = ""
     private var asked = false
     private var connection: PeerConnection? = null
     private var actions: DataChannel? = null
     private val order = ActionOrder()
+    private val waiting = AtomicInteger()
     private val early = mutableListOf<IceCandidate>()
 
     fun receive(body: JSONObject) {
@@ -77,12 +84,13 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
             return refuse("proof")
         }
         when {
-            host.isPaired(viewerKey) -> accept(sdp)
+            host.isPaired(viewerKey) -> { host.vouch(this); allow(sdp) }
             !body.has("pair") -> refuse("unpaired")
             !Pairing.redeem(body.getString("pair"), hostNonce, viewerKey, System.currentTimeMillis()) -> refuse("expired")
             else -> {
+                host.vouch(this)
                 host.send(peer, JSONObject().put("k", "wait"))
-                host.askToPair(this, name) { allowed -> if (allowed) accept(sdp) else refuse("declined") }
+                host.askToPair(this, name) { yes -> if (yes) allow(sdp) else refuse("declined") }
             }
         }
     }
@@ -92,7 +100,15 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
         host.end(this)
     }
 
-    private fun accept(sdp: String) {
+    private fun allow(sdp: String) { allowed = sdp; begin() }
+
+    fun relay(servers: JSONArray) { if (ice == null) { ice = servers; begin() } }
+
+    /** Once both the person's answer and the relay are here, in either order. */
+    private fun begin() {
+        val ice = ice ?: return
+        val sdp = allowed ?: return
+        if (ended || connection != null) return
         val servers = (0 until ice.length()).map { ice.getJSONObject(it) }.map { entry ->
             val urls = entry.getJSONArray("urls")
             PeerConnection.IceServer.builder((0 until urls.length()).map(urls::getString))
@@ -125,20 +141,20 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
 
     /** Runs its results on the service handler and ends the session on failure. */
     private inner class Sdp(val set: () -> Unit, val created: (SessionDescription) -> Unit = {}) : SdpObserver {
-        override fun onCreateSuccess(description: SessionDescription) = host.post { created(description) }
-        override fun onSetSuccess() = host.post(set)
+        override fun onCreateSuccess(description: SessionDescription) = host.post { if (!ended) created(description) }
+        override fun onSetSuccess() = host.post { if (!ended) set() }
         override fun onCreateFailure(error: String) = host.post { refuse("failed") }
         override fun onSetFailure(error: String) = host.post { refuse("failed") }
     }
 
     private inner class Observer : PeerConnection.Observer {
         override fun onIceCandidate(c: IceCandidate) = host.post {
-            host.send(peer, JSONObject().put("k", "ice").put("c", JSONObject()
+            if (!ended) host.send(peer, JSONObject().put("k", "ice").put("c", JSONObject()
                 .put("candidate", c.sdp).put("sdpMid", c.sdpMid).put("sdpMLineIndex", c.sdpMLineIndex)))
         }
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = host.post {
             when (state) {
-                PeerConnection.PeerConnectionState.CONNECTED -> if (!live) { live = true; host.onLive(this@Session) }
+                PeerConnection.PeerConnectionState.CONNECTED -> if (!live && !ended) { live = true; host.onLive(this@Session) }
                 PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> host.end(this@Session)
                 else -> {}
             }
@@ -153,7 +169,10 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
                     val packet = runCatching { JSONObject(String(bytes)) }.getOrNull() ?: return
                     val copy = packet.optString("k") == "copy"
                     val message = if (copy) packet.optJSONObject("action") ?: return else packet
+                    // The rest of a flood is lost, so that ending this session never waits long behind it.
+                    if (waiting.incrementAndGet() > 1000) { waiting.decrementAndGet(); return }
                     host.post {
+                        waiting.decrementAndGet()
                         if (!live) return@post
                         val kind = message.optString("k")
                         if (kind == "timing") {
@@ -165,11 +184,13 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
                         if (kind == "d" && MediaTiming.testing) {
                             MediaTiming.down(this@Session, message.optInt("i"), received)
                         }
-                        host.onInput(message)
+                        host.onInput(this@Session, message)
                     }
                 }
             })
-            if (channel.label() == "act") host.post { actions = channel; if (live) host.onLive(this@Session) }
+            if (channel.label() == "act") host.post {
+                if (actions == null && !ended) { actions = channel; if (live) host.onLive(this@Session) }
+            }
         }
         override fun onSignalingChange(state: PeerConnection.SignalingState) {}
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
@@ -207,8 +228,14 @@ class Session(val peer: String, private val ice: JSONArray, private val host: Ho
         }
     }
 
-    fun close() {
+    /** From here on nothing this viewer has sent, or still sends, has any effect. */
+    fun end() {
+        ended = true
         live = false
+    }
+
+    fun close() {
+        end()
         actions = null
         connection?.dispose()
         connection = null

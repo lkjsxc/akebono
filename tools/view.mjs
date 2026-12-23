@@ -32,16 +32,19 @@ try {
     await page.addInitScript(port => {
       const Native = window.RTCPeerConnection;
       window.RTCPeerConnection = class extends Native {
-        constructor(config, ...args) {
+        setConfiguration(config) {
           for (const server of config.iceServers) {
             server.urls = server.urls.map(url => url.replace(/^(turn:[^:]+:)\d+(?=\?transport=udp$)/, (_, prefix) => prefix + port));
           }
-          super(config, ...args);
+          super.setConfiguration(config);
         }
       };
     }, Number(process.env.TURN_PROXY_PORT));
   }
   await page.goto(url);
+  // A browser that has not opened this device before asks first.
+  await page.waitForFunction(() => document.querySelector('#title').textContent || !document.querySelector('#stage').hidden);
+  await page.getByText(/^(Connect|接続する)$/).click({ timeout: 1000 }).catch(() => {});
   // Long enough for someone to press Allow on the device.
   await page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden, null, { timeout: 40000 });
   result.firstPictureMs = Date.now() - began;

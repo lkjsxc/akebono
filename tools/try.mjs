@@ -1,7 +1,7 @@
 // Everything a paired viewer does, checked on the device: try.mjs URL PROFILE OUT [ONLY]
 // ONLY is a pattern: checks whose name does not match are left out.
 // Needs a debug build that is on, sharing and allowed to control, and adb on the path. Exits 1 if a check fails.
-import { adb, check, context, finish, live, out, page, sleep, url } from './lib.mjs';
+import { adb, check, context, finish, live, out, page, sleep, url, visit } from './lib.mjs';
 const log = () => adb('logcat', '-d', '-s', 'try:I', '-v', 'raw').split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
 const fresh = () => adb('logcat', '-c');
 const text = () => log().filter(e => e.k === 'text').at(-1)?.s;
@@ -16,7 +16,7 @@ const turn = way => { adb('shell', 'settings', 'put', 'system', 'accelerometer_r
 turn(0);
 fresh();
 adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.TryActivity');
-await page.goto(url);
+await visit(url);
 
 await check('picture', async () => { await live(); await sleep(1500); return [true, await page.textContent('#delay')]; });
 

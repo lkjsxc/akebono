@@ -31,7 +31,7 @@ func testServer(t *testing.T) (string, *relay, string) {
 	}
 	addr := probe.Addr().String()
 	probe.Close()
-	r, err := startRelay(relayConfig{TCP: addr})
+	r, err := startRelay(relayConfig{TCP: addr, Rate: 25e6})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,9 +89,7 @@ func TestIntroducesViewerToHost(t *testing.T) {
 
 	viewer, _ := dial(t, ctx, url)
 	wsjson.Write(ctx, viewer, envelope{Type: "viewer", Host: id})
-	if len(read(t, ctx, viewer, "ready").Ice) != 1 {
-		t.Fatal("viewer got no relay")
-	}
+	read(t, ctx, viewer, "ready")
 	peer := read(t, ctx, host, "viewer").Peer
 	wsjson.Write(ctx, viewer, envelope{Type: "msg", Body: json.RawMessage(`{"a":1}`)})
 	if got := read(t, ctx, host, "msg"); got.Peer != peer || string(got.Body) != `{"a":1}` {

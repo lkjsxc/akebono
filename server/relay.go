@@ -12,22 +12,37 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pion/stun/v4"
 	"github.com/pion/turn/v5"
 )
 
 const (
 	realm         = "akebono"
-	credentialTTL = 12 * time.Hour
+	credentialTTL = time.Hour // For a new allocation; a running one outlives it.
+	// A device allocates once for each of its networks.
+	maxAllocationsPerUser = 4
+	// Bytes a second, in one direction, for one end of one session. The picture is limited to 1.5 MB/s.
+	relayRate  = 3e6
+	relayBurst = 1 << 20
+)
+
+// Variables only so that tests need not fill them.
+var (
+	maxRelayConns = 1024
+	relayIdle     = 30 * time.Second
 )
 
 type relayConfig struct {
 	TCP, UDP string
+	// Bytes a second for all sessions together.
+	Rate float64
 }
 
 type relay struct {
 	server *turn.Server
 	secret []byte
 	now    func() time.Time
+	inside *enclosure
 }
 
 // startRelay runs TURN. Both peers allocate here, so a client may reach only
@@ -37,7 +52,8 @@ func startRelay(c relayConfig) (*relay, error) {
 	if _, err := rand.Read(r.secret); err != nil {
 		return nil, err
 	}
-	inside := &enclosure{ports: map[int]bool{}}
+	inside := &enclosure{ports: map[int]bool{}, users: map[string]*user{}, all: newBucket(c.Rate, c.Rate/2)}
+	r.inside = inside
 	// Peers also try each other's own addresses here. Refusing those makes a
 	// browser give up before the relayed pair exists, so they are accepted and
 	// lead nowhere: the enclosure drops the packets.
@@ -48,7 +64,10 @@ func startRelay(c relayConfig) (*relay, error) {
 		if err != nil {
 			return nil, err
 		}
-		config.ListenerConfigs = []turn.ListenerConfig{{Listener: l, RelayAddressGenerator: inside, PermissionHandler: anyPeer}}
+		g := newGuard(l)
+		config.EventHandler.OnAllocationCreated = func(from, _ net.Addr, _, _, _ string, _ net.Addr, _ int) { g.works(from, true) }
+		config.EventHandler.OnAllocationDeleted = func(from, _ net.Addr, _, _, _ string) { g.works(from, false) }
+		config.ListenerConfigs = []turn.ListenerConfig{{Listener: g, RelayAddressGenerator: inside, PermissionHandler: anyPeer}}
 	}
 	if c.UDP != "" {
 		p, err := net.ListenPacket("udp", c.UDP)
@@ -81,7 +100,10 @@ func (r *relay) credentials(id string) (user, password string) {
 func (r *relay) authenticate(a *turn.RequestAttributes) (string, []byte, bool) {
 	expiry, _, ok := strings.Cut(a.Username, ":")
 	unix, err := strconv.ParseInt(expiry, 10, 64)
-	if !ok || err != nil || r.now().Unix() > unix {
+	if !ok || err != nil {
+		return "", nil, false
+	}
+	if r.now().Unix() > unix && (a.Method == stun.MethodAllocate || !r.inside.knows(a.Username)) {
 		return "", nil, false
 	}
 	return a.Username, turn.GenerateAuthKey(a.Username, realm, r.password(a.Username)), true
@@ -97,20 +119,65 @@ var relayAddress = net.IPv4(192, 0, 2, 1)
 type enclosure struct {
 	mu    sync.Mutex
 	ports map[int]bool
+	users map[string]*user
+	all   *bucket
+}
+
+// user is whoever holds one credential: one end of one session.
+type user struct {
+	allocations int
+	bytes       *bucket
+}
+
+func (e *enclosure) knows(id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.users[id] != nil
+}
+
+func (e *enclosure) enter(id string) (*user, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	u := e.users[id]
+	if u == nil {
+		u = &user{bytes: newBucket(relayRate, relayBurst)}
+		e.users[id] = u
+	}
+	if u.allocations >= maxAllocationsPerUser {
+		return nil, errors.New("too many allocations for one credential")
+	}
+	u.allocations++
+	return u, nil
+}
+
+// leave: e.mu is held.
+func (e *enclosure) leave(id string) {
+	if u := e.users[id]; u != nil {
+		if u.allocations--; u.allocations <= 0 {
+			delete(e.users, id)
+		}
+	}
 }
 
 func (e *enclosure) Validate() error { return nil }
 
-func (e *enclosure) AllocatePacketConn(turn.AllocateListenerConfig) (net.PacketConn, net.Addr, error) {
+func (e *enclosure) AllocatePacketConn(c turn.AllocateListenerConfig) (net.PacketConn, net.Addr, error) {
+	u, err := e.enter(c.UserID)
+	if err != nil {
+		return nil, nil, err
+	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
+		e.mu.Lock()
+		e.leave(c.UserID)
+		e.mu.Unlock()
 		return nil, nil, err
 	}
 	port := conn.LocalAddr().(*net.UDPAddr).Port
 	e.mu.Lock()
 	e.ports[port] = true
 	e.mu.Unlock()
-	return &enclosed{conn, e, port}, &net.UDPAddr{IP: relayAddress, Port: port}, nil
+	return &enclosed{UDPConn: conn, in: e, port: port, id: c.UserID, bytes: u.bytes}, &net.UDPAddr{IP: relayAddress, Port: port}, nil
 }
 
 func (e *enclosure) AllocateListener(turn.AllocateListenerConfig) (net.Listener, net.Addr, error) {
@@ -129,14 +196,20 @@ func (e *enclosure) has(port int) bool {
 
 type enclosed struct {
 	*net.UDPConn
-	in   *enclosure
-	port int
+	in    *enclosure
+	port  int
+	id    string
+	bytes *bucket
+	once  sync.Once
 }
 
 func (c *enclosed) WriteTo(b []byte, to net.Addr) (int, error) {
 	peer, ok := to.(*net.UDPAddr)
 	if !ok || !peer.IP.Equal(relayAddress) || !c.in.has(peer.Port) {
 		return len(b), nil // Dropped, as a network would.
+	}
+	if !c.bytes.take(len(b)) || !c.in.all.take(len(b)) {
+		return len(b), nil // As a full link would.
 	}
 	return c.UDPConn.WriteToUDP(b, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: peer.Port})
 }
@@ -154,8 +227,11 @@ func (c *enclosed) ReadFrom(b []byte) (int, net.Addr, error) {
 }
 
 func (c *enclosed) Close() error {
-	c.in.mu.Lock()
-	delete(c.in.ports, c.port)
-	c.in.mu.Unlock()
+	c.once.Do(func() {
+		c.in.mu.Lock()
+		delete(c.in.ports, c.port)
+		c.in.leave(c.id)
+		c.in.mu.Unlock()
+	})
 	return c.UDPConn.Close()
 }

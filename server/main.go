@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,9 +24,15 @@ func env(name, fallback string) string {
 }
 
 func main() {
+	mbit, err := strconv.ParseFloat(env("AKEBONO_RELAY_MBIT", "200"), 64)
+	if err != nil || mbit <= 0 {
+		log.Fatal("AKEBONO_RELAY_MBIT must be a positive number")
+	}
 	relay, err := startRelay(relayConfig{
 		TCP: env("AKEBONO_TURN_TCP", "127.0.0.1:5349"),
 		UDP: os.Getenv("AKEBONO_TURN_UDP"),
+		// For everyone together, so that the relay never takes the whole line.
+		Rate: mbit * 1e6 / 8,
 	})
 	if err != nil {
 		log.Fatal(err)

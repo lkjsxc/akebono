@@ -22,7 +22,9 @@ import (
 
 const (
 	maxMessage        = 64 << 10
-	maxViewersPerHost = 8
+	maxViewersPerHost = 8 // Accepted ones, and as many again that wait to be.
+	maxArriving       = 256
+	maxHosts          = 2000
 	hostProofLabel    = "akebono-host-v1\n"
 )
 
@@ -30,6 +32,8 @@ const (
 var (
 	pingEvery = 25 * time.Second
 	writeWait = 15 * time.Second
+	// How long a viewer may take to prove itself to the host.
+	acceptWithin = 30 * time.Second
 )
 
 // envelope is everything the server understands. Body passes between host and
@@ -72,16 +76,35 @@ func (c *client) send(e envelope) {
 	}
 }
 
+// offer is send for a sender that should pay for a full queue itself.
+func (c *client) offer(e envelope) bool {
+	select {
+	case c.out <- e:
+		return true
+	default:
+		return false
+	}
+}
+
+type viewer struct {
+	*client
+	accepted bool
+}
+
 type hostEntry struct {
 	*client
-	viewers map[string]*client
+	viewers map[string]*viewer
+	waiting queue
+	// What viewers the host has not accepted may send it, together.
+	strangers *bucket
 }
 
 type hub struct {
-	mu    sync.Mutex
-	hosts map[string]*hostEntry
-	relay *relay
-	urls  iceURLs
+	mu       sync.Mutex
+	hosts    map[string]*hostEntry
+	arriving queue
+	relay    *relay
+	urls     iceURLs
 }
 
 func newHub(r *relay, urls iceURLs) *hub {
@@ -148,6 +171,15 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
+	c := &client{conn: conn, out: make(chan envelope, 64), stop: cancel}
+	h.mu.Lock()
+	h.arriving.add(c, maxArriving)
+	h.mu.Unlock()
+	arrived := func() {
+		h.mu.Lock()
+		h.arriving.remove(c)
+		h.mu.Unlock()
+	}
 	nonce := randomID()
 	first := envelope{}
 	hello, done := context.WithTimeout(ctx, 15*time.Second)
@@ -156,10 +188,10 @@ func (h *hub) serve(w http.ResponseWriter, r *http.Request) {
 		err = wsjson.Read(hello, conn, &first)
 	}
 	done()
+	arrived()
 	if err != nil {
 		return
 	}
-	c := &client{conn: conn, out: make(chan envelope, 64), stop: cancel}
 	go c.write(ctx)
 
 	switch first.Type {
@@ -204,10 +236,14 @@ func (c *client) write(ctx context.Context) {
 }
 
 func (h *hub) runHost(ctx context.Context, id string, c *client) {
-	entry := &hostEntry{client: c, viewers: map[string]*client{}}
+	entry := &hostEntry{client: c, viewers: map[string]*viewer{}, strangers: newBucket(32<<10, 256<<10)}
 	h.mu.Lock()
 	if old := h.hosts[id]; old != nil {
 		old.stop() // The same key reconnected; the newest connection wins.
+	} else if len(h.hosts) >= maxHosts {
+		h.mu.Unlock()
+		c.conn.Close(websocket.StatusTryAgainLater, "full")
+		return
 	}
 	h.hosts[id] = entry
 	h.mu.Unlock()
@@ -238,47 +274,90 @@ func (h *hub) runHost(ctx context.Context, id string, c *client) {
 		switch e.Type {
 		case "msg":
 			v.send(envelope{Type: "msg", Body: e.Body})
+		case "accept":
+			h.accept(entry, e.Peer, v)
 		case "close":
 			v.stop()
 		}
 	}
 }
 
+// accept: the host has checked who this viewer is. Only now do the two get the relay.
+func (h *hub) accept(entry *hostEntry, peer string, v *viewer) {
+	h.mu.Lock()
+	accepted := 0
+	for _, other := range entry.viewers {
+		if other.accepted {
+			accepted++
+		}
+	}
+	full := !v.accepted && accepted >= maxViewersPerHost
+	again := v.accepted
+	if !full {
+		v.accepted = true
+		entry.waiting.remove(v.client)
+	}
+	h.mu.Unlock()
+	if again {
+		return
+	}
+	if full {
+		v.send(envelope{Type: "busy"})
+		return
+	}
+	entry.send(envelope{Type: "ice", Peer: peer, Ice: h.ice(peer + "h")})
+	v.send(envelope{Type: "ice", Ice: h.ice(peer + "v")})
+}
+
 func (h *hub) runViewer(ctx context.Context, id string, c *client) {
-	peer := randomID()
+	peer, v := randomID(), &viewer{client: c}
 	h.mu.Lock()
 	entry := h.hosts[id]
-	full := entry != nil && len(entry.viewers) >= maxViewersPerHost
-	if entry != nil && entry.viewers != nil && !full {
-		entry.viewers[peer] = c
+	if entry != nil && entry.viewers != nil {
+		entry.viewers[peer] = v
+		entry.waiting.add(c, maxViewersPerHost)
 	} else {
 		entry = nil
 	}
 	h.mu.Unlock()
 	if entry == nil {
-		reason := "offline"
-		if full {
-			reason = "busy"
-		}
-		wsjson.Write(ctx, c.conn, envelope{Type: reason})
-		c.conn.Close(websocket.StatusNormalClosure, reason)
+		wsjson.Write(ctx, c.conn, envelope{Type: "offline"})
+		c.conn.Close(websocket.StatusNormalClosure, "offline")
 		return
 	}
 	defer func() {
 		h.mu.Lock()
 		delete(entry.viewers, peer)
+		entry.waiting.remove(c)
 		h.mu.Unlock()
 		entry.send(envelope{Type: "viewer-gone", Peer: peer})
 	}()
-	entry.send(envelope{Type: "viewer", Peer: peer, Ice: h.ice(peer + "h")})
-	c.send(envelope{Type: "ready", Ice: h.ice(peer + "v")})
+	accepted := func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return v.accepted
+	}
+	defer time.AfterFunc(acceptWithin, func() {
+		if !accepted() {
+			c.stop()
+		}
+	}).Stop()
+	entry.send(envelope{Type: "viewer", Peer: peer})
+	c.send(envelope{Type: "ready"})
+	// Slowing the sender keeps the host's queue from filling, and its data plan from emptying.
+	messages, bytes := newBucket(10, 40), newBucket(8<<10, 64<<10)
 	for {
 		var e envelope
 		if wsjson.Read(ctx, c.conn, &e) != nil {
 			return
 		}
-		if e.Type == "msg" {
-			entry.send(envelope{Type: "msg", Peer: peer, Body: e.Body})
+		messages.wait(ctx, 1)
+		bytes.wait(ctx, len(e.Body))
+		if !accepted() {
+			entry.strangers.wait(ctx, len(e.Body)+200)
+		}
+		if e.Type == "msg" && !entry.offer(envelope{Type: "msg", Peer: peer, Body: e.Body}) {
+			return
 		}
 	}
 }
