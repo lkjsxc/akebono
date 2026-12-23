@@ -9,6 +9,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
+import com.lkjsxc.akebono.BuildConfig
 import com.lkjsxc.akebono.ControlService
 import com.lkjsxc.akebono.HostService
 import com.lkjsxc.akebono.moonlight.MoonlightHost
@@ -73,6 +74,7 @@ class MoonlightLink(private val service: HostService) {
     }
 
     init {
+        if (BuildConfig.DEBUG) com.lkjsxc.akebono.moonlight.Log.info = { Log.i("moonlight", it) }
         val egl = service.egl.eglBaseContext
         // Another first port only for testing beside a second host on one machine.
         val ports = Ports(service.getSharedPreferences("host", Context.MODE_PRIVATE).getInt("moonlightPort", 47989))
@@ -80,7 +82,7 @@ class MoonlightLink(private val service: HostService) {
         thread(name = "ml-open") {
             val opened = runCatching {
                 MoonlightHost(name, PrivateStore(service), owner, ScreenPicture(egl, main, { service.screen }) { picture = it },
-                    ScreenSound { service.projection }, MoonlightInput(::shape, ::input), ports)
+                    ScreenSound { service.projection }, MoonlightInput(::shape, { ms, run -> main.postDelayed(run, ms) }, ::input), ports)
             }.onFailure { Log.w("akebono", "Moonlight cannot start", it) }.getOrNull()
             main.post {
                 if (closed) { opened?.let { thread { it.close() } }; return@post }

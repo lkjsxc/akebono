@@ -296,7 +296,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         val pinFor = moonlight?.asking
         if (pinFor != state.pinFor && question == null) {
             if (pinFor == null) getSystemService(NotificationManager::class.java).cancel(ASK)
-            else alert(getString(R.string.pin_title), getString(R.string.pin_text, pinFor), open())
+            else if (!MainActivity.shown) alert(getString(R.string.pin_title), getString(R.string.pin_text, pinFor), open())
         }
         refresh()
     }

@@ -11,14 +11,22 @@ import org.json.JSONObject
  * the right one is Back and the middle one Home.
  * [shape] gives the screen's and the picture's width / height.
  */
-class MoonlightInput(private val shape: () -> Pair<Float, Float>, private val send: (JSONObject) -> Unit) : Controls {
+class MoonlightInput(
+    private val shape: () -> Pair<Float, Float>,
+    private val later: (Long, () -> Unit) -> Unit,
+    private val send: (JSONObject) -> Unit,
+) : Controls {
     // Apart from the numbers browsers use, as both may be connected.
     private companion object { const val TOUCH = 200; const val MOUSE = 232; const val WHEEL = 233; const val PEN = 234 }
     private var x = .5f
     private var y = .5f
     private var held = false
 
-    override fun onInput(event: InputEvent) {
+    /** Where the finger that stands for the wheel is, while it is down. */
+    private var wheel: Pair<Float, Float>? = null
+    private var turns = 0
+
+    @Synchronized override fun onInput(event: InputEvent) {
         when (event) {
             is InputEvent.MouseTo -> move(event.x, event.y)
             is InputEvent.MouseBy -> { val (_, picture) = shape(); move(x + event.dx / 1280f, y + event.dy / 1280f * picture) }
@@ -33,7 +41,7 @@ class MoonlightInput(private val shape: () -> Pair<Float, Float>, private val se
             is InputEvent.Text -> send(JSONObject().put("k", "text").put("s", event.text))
             is InputEvent.Key -> key(event)
             is InputEvent.Gamepad -> Unit // Android offers an app no way to press gamepad buttons.
-            InputEvent.ReleaseAll -> { held = false; send(JSONObject().put("k", "x")) }
+            InputEvent.ReleaseAll -> { held = false; wheel = null; send(JSONObject().put("k", "x")) }
         }
     }
 
@@ -59,13 +67,22 @@ class MoonlightInput(private val shape: () -> Pair<Float, Float>, private val se
         send(JSONObject().put("k", kind).put("i", id).put("x", sx.coerceIn(0f, 1f).toDouble()).put("y", sy.coerceIn(0f, 1f).toDouble()))
     }
 
-    /** A wheel notch is a short drag at the pointer. */
+    /** The wheel is a finger that starts at the pointer, moves with each notch, and lifts when the wheel has been still. */
     private fun scroll(event: InputEvent.Scroll) {
         val dx = -event.horizontal / 120f * .12f
         val dy = event.vertical / 120f * .12f
-        finger("d", WHEEL, x, y)
-        for (step in 1..4) finger("m", WHEEL, x + dx * step / 4, y + dy * step / 4)
-        finger("u", WHEEL, x + dx, y + dy)
+        val (fromX, fromY) = wheel ?: (x to y).also { finger("d", WHEEL, x, y) }
+        for (step in 1..4) finger("m", WHEEL, fromX + dx * step / 4, fromY + dy * step / 4)
+        wheel = fromX + dx to fromY + dy
+        val turn = ++turns
+        // At the edge there is no way left; the next notch starts again from the pointer.
+        if (fromX + dx !in 0f..1f || fromY + dy !in 0f..1f) liftWheel() else later(150) { synchronized(this) { if (turn == turns) liftWheel() } }
+    }
+
+    private fun liftWheel() {
+        val (atX, atY) = wheel ?: return
+        wheel = null
+        finger("u", WHEEL, atX, atY)
     }
 
     private fun go(to: String) = send(JSONObject().put("k", "go").put("to", to))

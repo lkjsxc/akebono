@@ -25,11 +25,13 @@ class ScreenPicture(
     private val shaped: (Float) -> Unit,
 ) : Picture {
     /** An encoder drops a frame that is not later than the one before, which a repeated one never is. */
-    private class Later(val to: SurfaceSink) : ScreenSink {
+    private class Later(val to: SurfaceSink, private val waiting: Waiting) : ScreenSink {
         private var last = 0L
         override fun onFrame(frame: VideoFrame) {
             val late = frame.timestampNs <= last
-            last = if (late) maxOf(System.nanoTime(), last + 1) else frame.timestampNs
+            val time = if (late) maxOf(System.nanoTime(), last + 1000) else frame.timestampNs
+            if (!waiting.enter(time / 1000, System.nanoTime() / 1_000_000)) return
+            last = time
             // Shares the buffer: whoever keeps the new frame holds the buffer itself.
             to.onFrame(if (late) VideoFrame(frame.buffer, frame.rotation, last) else frame)
         }
@@ -53,7 +55,6 @@ class ScreenPicture(
             setInteger(MediaFormat.KEY_PRIORITY, 0)
             setInteger(MediaFormat.KEY_LATENCY, 1)
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-            setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
             // A still screen produces no frames, and Moonlight takes silence for a broken connection.
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
             setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, request.fps.toFloat())
@@ -63,6 +64,9 @@ class ScreenPicture(
         thread = looper
         codec = encoder
         var headers = ByteArray(0)
+        // Each frame in a software encoder adds its whole encoding time to the delay (measured on the emulator: 100, 140 and 190 ms
+        // with 1, 2 and 3 frames, at the same frame rate). A hardware one may hold a frame until the next arrives, so it gets more.
+        val waiting = Waiting(if (encoder.codecInfo.isSoftwareOnly) 1 else 3)
         encoder.setCallback(object : MediaCodec.Callback() {
             override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {}
             override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {}
@@ -72,10 +76,11 @@ class ScreenPicture(
                     ByteArray(info.size).also { codec.getOutputBuffer(index)!!.apply { position(info.offset) }.get(it) }
                         .also { codec.releaseOutputBuffer(index, false) }
                 }.getOrNull() ?: return
+                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && waiting.leave(info.presentationTimeUs)) main.post { screen()?.repeatFrame() }
                 if (data.isEmpty()) return
                 if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) { headers = data; return }
                 val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-                // Not every encoder honours the request to put its headers in front.
+                // Android can be asked for headers in front, but an encoder that cannot do it then refuses to start.
                 send(if (key && !beginsWithSps(data)) headers + data else data, key)
             }
         }, Handler(looper.looper))
@@ -83,7 +88,7 @@ class ScreenPicture(
         val input = encoder.createInputSurface()
         surface = input
         encoder.start()
-        val drawing = Later(SurfaceSink(egl, input, width, height))
+        val drawing = Later(SurfaceSink(egl, input, width, height), waiting)
         sink = drawing
         shaped(width.toFloat() / height)
         main.post { screen()?.add(drawing) }

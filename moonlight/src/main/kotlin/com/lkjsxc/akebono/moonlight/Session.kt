@@ -33,9 +33,10 @@ internal class Session(
 
     private val ended = AtomicBoolean()
     private val playing = AtomicBoolean()
-    private val control = DatagramSocket(ports.at(ports.control))
-    private val video = DatagramSocket(ports.at(ports.video)).apply { sendBufferSize = 2 shl 20 }
-    private val audio = DatagramSocket(ports.at(ports.audio))
+    private val sockets = open(ports.at(ports.control), ports.at(ports.video), ports.at(ports.audio))
+    private val control = sockets[0]
+    private val video = sockets[1].apply { sendBufferSize = 2 shl 20 }
+    private val audio = sockets[2]
     private val enet = Enet(control, address, connectNumber, this)
     private val frames = ArrayBlockingQueue<Pair<ByteArray, Boolean>>(4)
     private var settings = emptyMap<String, String>()
@@ -175,5 +176,20 @@ internal class Session(
             .putInt(number).put(sealed, plain.size, 16).put(sealed, 0, plain.size).array()
     }
 
-    companion object { const val FEC_PERCENT = 20 }
+    companion object {
+        const val FEC_PERCENT = 20
+
+        /** All or none. Android frees a port only once the last thread has left its closed socket, so a quick return may have to wait. */
+        private fun open(vararg at: InetSocketAddress): List<DatagramSocket> {
+            val opened = ArrayList<DatagramSocket>()
+            var tries = 0
+            while (true) try {
+                while (opened.size < at.size) opened += DatagramSocket(at[opened.size])
+                return opened
+            } catch (e: java.net.BindException) {
+                if (++tries == 20) { opened.forEach { it.close() }; throw e }
+                Thread.sleep(50)
+            }
+        }
+    }
 }
