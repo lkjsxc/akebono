@@ -1,0 +1,29 @@
+# A viewer on another network: pairs with the link in the AKEBONO_LINK secret (single use, five minutes, and someone must
+# press Allow on the device), then measures touch-to-picture delay directly and through the relay.
+name: outside
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  view:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LINK: ${{ secrets.AKEBONO_LINK }}
+      PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm install --no-save --no-package-lock playwright && npx playwright install --with-deps --only-shell chromium
+      - name: Pair, then measure both paths
+        run: |
+          mkdir out
+          at() { echo "${LINK/\/#/\/?$1#}"; }
+          shopt -u patsub_replacement 2>/dev/null || true
+          status=0
+          node tools/view.mjs "$(at measure)" profile out/direct measure 60 | tee out/direct.json
+          node tools/view.mjs "$(at 'measure&path=relay')" profile out/relayed measure 60 | tee out/relayed.json
+          RECORD=out node tools/view.mjs "$(at '')" profile out/shown tour | tee out/shown.json
+          ! grep -l '"error"' out/*.json
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: outside, path: out, retention-days: 3 }
