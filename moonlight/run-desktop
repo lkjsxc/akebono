@@ -1,0 +1,15 @@
+#!/bin/bash
+# Copies this module to the machine named by AKEBONO_BUILD_HOST and runs the bash script on stdin there at low priority.
+set -euo pipefail
+: "${AKEBONO_BUILD_HOST:?name an SSH host with the toolchain}"
+cd "$(dirname "$0")"
+tar -cz --exclude=build --exclude=.gradle . | timeout 60 ssh -o BatchMode=yes -o ConnectTimeout=8 "$AKEBONO_BUILD_HOST" 'mkdir -p akebono-moonlight/src; tar -xz -C akebono-moonlight/src'
+{
+  cat <<'PRELUDE'
+B=$HOME/akebono-build W=$HOME/akebono-moonlight
+export JAVA_HOME=$B/jdk21 GRADLE_USER_HOME=$W/gradle-home XDG_RUNTIME_DIR=/run/user/$(id -u)
+export PATH=$B/gradle/bin:$JAVA_HOME/bin:$PATH
+cd "$W/src"; renice -n 15 $$ >/dev/null
+PRELUDE
+  cat
+} | ssh -o BatchMode=yes -o ConnectTimeout=8 "$AKEBONO_BUILD_HOST" 'bash -c "f=\$(mktemp); cat > \$f; bash \$f < /dev/null; s=\$?; rm \$f; exit \$s"'

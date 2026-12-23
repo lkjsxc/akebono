@@ -109,7 +109,12 @@ class ControlService : AccessibilityService() {
     }
 
     /** For akebono's own screens: ends a press that began before they appeared. */
-    fun release() = touches.drop()
+    fun release() {
+        touches.drop()
+        // Somebody at the device may have to type here.
+        softKeyboardController.showMode = SHOW_MODE_AUTO
+        keyboardHidden = false
+    }
 
     private var keyPending = false
 

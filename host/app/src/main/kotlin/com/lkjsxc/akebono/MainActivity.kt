@@ -19,6 +19,8 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputFilter
+import android.text.InputType
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
@@ -26,6 +28,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -33,6 +36,8 @@ import android.widget.TextView
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import com.lkjsxc.akebono.stream.MoonlightLink
+import com.lkjsxc.akebono.stream.PrivateStore
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -57,6 +62,7 @@ class MainActivity : Activity() {
     private lateinit var body: LinearLayout
     private var pairing: Dialog? = null
     private var asking: Dialog? = null
+    private var typingPin: Dialog? = null
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -98,6 +104,7 @@ class MainActivity : Activity() {
         // Before viewers may touch again: these windows can still be on their way out. The question returns with the screen.
         pairing?.dismiss()
         asking?.dismiss(); asking = null
+        typingPin?.dismiss(); typingPin = null
         count--
         onShown?.invoke()
         HostService.onState = null
@@ -146,9 +153,59 @@ class MainActivity : Activity() {
         if (viewers.isEmpty()) body.addView(text(getString(R.string.no_viewers), 16f, SOFT), space(top = 6))
         for (viewer in viewers) body.addView(row(viewer))
         body.addView(button(R.string.pair, s.sharing) { showPairing() }, space(top = 20))
+        drawMoonlight(s.moonlight)
         drawSpeed()
-        body.addView(button(R.string.turn_off, false) { HostService.send(this, HostService.STOP) }, space(top = 10))
+        body.addView(button(R.string.turn_off, false) { HostService.send(this, HostService.STOP) }, space(top = 36))
         showQuestion(s.asking)
+        askPin(s.pinFor.takeIf { s.asking == null })
+    }
+
+    private fun drawMoonlight(state: MoonlightLink.State) {
+        val on = state != MoonlightLink.State.OFF
+        body.addView(text("Moonlight", 20f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)), space(top = 36))
+        body.addView(text(getString(when (state) {
+            MoonlightLink.State.OFF -> R.string.moonlight_off
+            MoonlightLink.State.FAILED -> R.string.moonlight_failed
+            else -> R.string.moonlight_on
+        }), 16f, SOFT), space(top = 6))
+        if (on) for (client in PrivateStore(this).clients().sortedByDescending { it.pairedAt }) {
+            body.addView(row("Moonlight", getString(R.string.paired, DateUtils.getRelativeTimeSpanString(client.pairedAt))) {
+                HostService.send(this, HostService.FORGET) { putExtra("certificate", client.certificate) }
+            })
+        }
+        body.addView(button(if (on) R.string.moonlight_stop else R.string.moonlight_allow, false) {
+            HostService.send(this, HostService.MOONLIGHT) { putExtra("on", !on) }
+        }, space(top = 14))
+    }
+
+    private fun askPin(address: String?) {
+        if (address == null || !shown) { typingPin?.dismiss(); typingPin = null; return }
+        if (typingPin != null) return
+        pairing?.dismiss()
+        val field = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(4))
+            textSize = 34f
+            letterSpacing = .3f
+            gravity = Gravity.CENTER
+            setTextColor(INK)
+            backgroundTintList = ColorStateList.valueOf(INK)
+            contentDescription = getString(R.string.pin_title)
+        }
+        val reply = { pin: String? -> HostService.send(this, HostService.PIN) { putExtra("pin", pin) } }
+        typingPin = sheet {
+            addView(text(getString(R.string.pin_title), 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
+            addView(text(getString(R.string.pin_text, address), 16f, SOFT), space(top = 8))
+            addView(field, space(top = 16))
+            addView(button(R.string.allow, true) { if (field.text.length == 4) reply(field.text.toString()) else field.requestFocus() }, space(top = 20))
+            addView(button(R.string.refuse, false) { reply(null) }, space(top = 10))
+        }.apply {
+            setCancelable(false)
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            show()
+        }
+        field.requestFocus()
     }
 
     /** What the last connection measured. Copying it is the only way it leaves the device. */
@@ -228,20 +285,23 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun row(viewer: Viewer) = LinearLayout(this).apply {
+    private fun row(viewer: Viewer) = row(viewer.name.ifEmpty { getString(R.string.unnamed) },
+        getString(R.string.seen, DateUtils.getRelativeTimeSpanString(viewer.lastSeen))) {
+        Viewers(this).remove(viewer.key)
+        HostService.send(this, HostService.REVOKE) { putExtra("key", viewer.key) }
+        draw()
+    }
+
+    private fun row(name: String, detail: String, remove: () -> Unit) = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, dp(14), 0, dp(14))
         val words = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(text(viewer.name.ifEmpty { getString(R.string.unnamed) }, 17f, INK))
-            addView(text(getString(R.string.seen, DateUtils.getRelativeTimeSpanString(viewer.lastSeen)), 14f, SOFT))
+            addView(text(name, 17f, INK))
+            addView(text(detail, 14f, SOFT))
         }
         addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(link(R.string.remove) {
-            Viewers(this@MainActivity).remove(viewer.key)
-            HostService.send(this@MainActivity, HostService.REVOKE) { putExtra("key", viewer.key) }
-            draw()
-        })
+        addView(link(R.string.remove, remove))
     }
 
     private fun need(title: Int, detail: Int, action: Int, run: () -> Unit) = LinearLayout(this).apply {

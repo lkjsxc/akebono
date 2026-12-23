@@ -47,4 +47,12 @@
     <string name="speed_direct">Direct, round trip %1$.0f ms</string>
     <string name="speed_relayed">Through the relay, round trip %1$.0f ms</string>
     <string name="speed_copy">Copy all measurements</string>
+    <string name="moonlight_off">Let the Moonlight app connect from the same network.</string>
+    <string name="moonlight_on">Choose this device in Moonlight and type its PIN here. The picture is not encrypted, so use it only on a network you trust.</string>
+    <string name="moonlight_failed">Moonlight could not start. Another app may be using its ports.</string>
+    <string name="moonlight_allow">Allow Moonlight</string>
+    <string name="moonlight_stop">Stop Moonlight</string>
+    <string name="paired">Paired %1$s</string>
+    <string name="pin_title">Type the PIN Moonlight shows</string>
+    <string name="pin_text">%1$s wants to pair. It will be able to see and control this device.</string>
 </resources>

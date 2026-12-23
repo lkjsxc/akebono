@@ -21,6 +21,8 @@ android {
         val own = signingConfigs.create("own") { storeFile = file(store); storePassword = secret; keyAlias = "akebono"; keyPassword = secret }
         buildTypes.getByName("release") { signingConfig = own }
     }
+    // Lets a second copy run beside the first while testing: -Pakebono.suffix=.ml
+    providers.gradleProperty("akebono.suffix").orNull?.let { suffix -> buildTypes { debug { applicationIdSuffix = suffix } } }
     buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
@@ -29,6 +31,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":moonlight"))
     implementation("io.github.webrtc-sdk:android:150.7871.10")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.zxing:core:3.5.3")

@@ -5,5 +5,6 @@
         <activity android:name=".TryActivity" android:exported="true" android:permission="android.permission.DUMP"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
         <receiver android:name=".PressReceiver" android:exported="true" android:permission="android.permission.DUMP" />
+        <receiver android:name=".MoonlightDebug" android:exported="true" android:permission="android.permission.DUMP" />
     </application>
 </manifest>

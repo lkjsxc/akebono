@@ -22,6 +22,7 @@ import android.os.Looper
 import com.lkjsxc.akebono.media.PlaybackSound
 import com.lkjsxc.akebono.media.ScreenSource
 import com.lkjsxc.akebono.media.Speed
+import com.lkjsxc.akebono.stream.MoonlightLink
 import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -41,6 +42,9 @@ data class HostState(
     val sharing: Boolean = false,
     val connected: List<String> = emptyList(),
     val asking: String? = null,
+    val moonlight: MoonlightLink.State = MoonlightLink.State.OFF,
+    /** The address of a Moonlight client that shows a PIN and waits for it to be typed here. */
+    val pinFor: String? = null,
 )
 
 /** Stays reachable, holds the screen consent, and runs the sessions. All on the main thread. */
@@ -52,6 +56,9 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         const val ANSWER = "answer"
         const val REVOKE = "revoke"
         const val STOP = "stop"
+        const val MOONLIGHT = "moonlight"
+        const val PIN = "pin"
+        const val FORGET = "forget"
 
         var state = HostState()
             private set(value) { field = value; onState?.invoke() }
@@ -82,9 +89,11 @@ class HostService : Service(), HubClient.Listener, Session.Host {
     override lateinit var audio: AudioTrack
     override lateinit var hardware: List<String>
     private lateinit var observer: org.webrtc.CapturerObserver
-    private var projection: MediaProjection? = null
+    internal var projection: MediaProjection? = null
+        private set
     internal var screen: ScreenSource? = null
         private set
+    private var moonlight: MoonlightLink? = null
     private var question: Pair<Session, (Boolean) -> Unit>? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -125,6 +134,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         MainActivity.onShown = { tellAll() }
         current = this
         main.postDelayed(measure, 1000)
+        if (getSharedPreferences("host", MODE_PRIVATE).getBoolean("moonlight", false)) moonlight = MoonlightLink(this)
         refresh()
     }
 
@@ -160,6 +170,14 @@ class HostService : Service(), HubClient.Listener, Session.Host {
                 hub.admit()
                 sessions.values.filter { it.viewerKey == key }.forEach(::end)
             }
+            MOONLIGHT -> {
+                val on = intent.getBooleanExtra("on", false)
+                getSharedPreferences("host", MODE_PRIVATE).edit().putBoolean("moonlight", on).apply()
+                if (!on) { moonlight?.close(); moonlight = null } else if (moonlight == null) moonlight = MoonlightLink(this)
+                moonlightChanged()
+            }
+            PIN -> moonlight?.answer(intent.getStringExtra("pin"))
+            FORGET -> intent.getByteArrayExtra("certificate")?.let { moonlight?.forget(it) }
             STOP -> {
                 getSharedPreferences("host", MODE_PRIVATE).edit().putBoolean("on", false).apply()
                 stopSelf()
@@ -188,6 +206,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
     }
 
     private fun stopSharing() {
+        moonlight?.endStream()
         sound.stop()
         screen?.stop()
         screen = null
@@ -272,11 +291,23 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         refresh()
     }
 
+    /** Moonlight's question, stream or state changed. */
+    internal fun moonlightChanged() {
+        val pinFor = moonlight?.asking
+        if (pinFor != state.pinFor && question == null) {
+            if (pinFor == null) getSystemService(NotificationManager::class.java).cancel(ASK)
+            else alert(getString(R.string.pin_title), getString(R.string.pin_text, pinFor), open())
+        }
+        refresh()
+    }
+
     private fun refresh() {
         val live = sessions.values.filter { it.live }
         screen?.setActive(live.isNotEmpty())
-        ControlService.instance?.showFrame(live.isNotEmpty())
-        state = state.copy(running = true, sharing = projection != null, connected = live.map { it.name })
+        val names = live.map { it.name } + listOfNotNull("Moonlight".takeIf { moonlight?.streaming == true })
+        ControlService.instance?.showFrame(names.isNotEmpty())
+        state = state.copy(running = true, sharing = projection != null, connected = names,
+            moonlight = moonlight?.state ?: MoonlightLink.State.OFF, pinFor = moonlight?.asking)
         getSystemService(NotificationManager::class.java).notify(NOTE, note())
         tellAll()
     }
@@ -323,6 +354,9 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         current = null
         ControlService.instance?.showFrame(false)
         hub.close()
+        // Before the graphics context it draws with goes.
+        moonlight?.close()
+        moonlight = null
         main.removeCallbacks(measure)
         sessions.values.forEach { keepSpeed(it); it.end(); ControlService.instance?.forget(it); it.close() }
         sessions.clear()
