@@ -169,6 +169,26 @@ class ProtocolTest {
         }
     }
 
+    /** The client would build the frames after a gap on the wrong picture. */
+    @Test fun nothingFollowsDroppedFramesUntilAKeyFrame() {
+        var asked = 0
+        val frames = Frames { asked++ }
+        fun put(name: Int, key: Boolean, now: Long) = frames.put(byteArrayOf(name.toByte()), key, now)
+        fun taken() = generateSequence { frames.take(0)?.first?.single()?.toInt() }.toList()
+        put(1, true, 0)
+        for (n in 2..4) put(n, false, 0)
+        put(5, false, 10) // no room: 1 to 5 are gone
+        put(6, false, 20)
+        assertEquals(emptyList(), taken())
+        assertEquals(1, asked)
+        put(7, false, 600)
+        assertEquals(2, asked)
+        put(8, true, 610)
+        put(9, false, 620)
+        assertEquals(listOf(8, 9), taken())
+        assertEquals(2, asked)
+    }
+
     @Test fun readsInput() {
         fun read(hex: String) = InputReader.read(Crypto.unhex(hex.replace(" ", "")))
         assertEquals(InputEvent.MouseBy(-1, 0), read("00000008 07000000 ffff 0000"))

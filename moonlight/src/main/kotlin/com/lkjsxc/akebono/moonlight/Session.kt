@@ -8,8 +8,6 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.LockSupport
 import javax.crypto.Cipher
@@ -35,10 +33,11 @@ internal class Session(
     private val playing = AtomicBoolean()
     private val sockets = open(ports.at(ports.control), ports.at(ports.video), ports.at(ports.audio))
     private val control = sockets[0]
-    private val video = sockets[1].apply { sendBufferSize = 2 shl 20 }
+    // Small, so that a slow network holds up [frames], which drops, and not the system's buffer, which only delays.
+    private val video = sockets[1].apply { sendBufferSize = 64 shl 10 }
     private val audio = sockets[2]
     private val enet = Enet(control, address, connectNumber, this)
-    private val frames = ArrayBlockingQueue<Pair<ByteArray, Boolean>>(4)
+    private val frames = Frames(picture::requestKeyFrame)
     private var settings = emptyMap<String, String>()
     @Volatile private var pictureStarted = false
     private var sent = 0
@@ -88,17 +87,11 @@ internal class Session(
             number("x-nv-video[0].packetSize", 1024, 256..1392), FEC_PERCENT, number("x-nv-vqos[0].fec.minRequiredFecPackets", 2, 0..8),
         )
         Log.info("video: $request")
-        picture.start(request) { frame, isKey ->
-            // Never build up delay: when the network falls behind, start again from a key frame.
-            if (!frames.offer(frame to isKey)) { frames.clear(); picture.requestKeyFrame() }
-        }
-        pictureStarted = true
+        pictureStarted = true // also when it fails halfway, so that it is stopped
+        picture.start(request) { frame, isKey -> frames.put(frame, isKey) }
         if (ended.get()) return picture.stop()
-        var needKey = true
         while (!ended.get()) {
-            val (frame, isKey) = frames.poll(200, TimeUnit.MILLISECONDS) ?: continue
-            if (needKey && !isKey) { picture.requestKeyFrame(); continue }
-            needKey = false
+            val (frame, isKey) = frames.take(200) ?: continue
             val began = System.nanoTime()
             packets.split(frame, isKey).forEachIndexed { i, data ->
                 // Large frames leave at no more than about 350 Mbit/s so that small router queues survive.

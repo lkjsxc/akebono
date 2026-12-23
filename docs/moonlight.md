@@ -39,3 +39,22 @@ Weak points of the protocol itself, not of this implementation:
 
 So: fine on a trusted local network, not to be exposed to the internet by port forwarding. Carried inside akebono's own encrypted
 connection, all of the above is covered.
+
+## Measured
+
+Stock Moonlight 6.2.0 with software decoding, 1280x720, 60 frames a second asked for, H.264. Host and client ran on one desktop, so no real
+network lies in between. `moonlight/tools/measure.py` reads the time drawn into each frame back from the client's window; the emulator's clock
+is compared with the desktop's first, to within a few milliseconds. Press to picture is a click in the client until the picture shows its effect.
+
+| Ten minutes | Generated picture | Android emulator, software encoder |
+| --- | --- | --- |
+| Frames a second shown | 60.0 | 11.1 |
+| Drawn to shown, median / 99 % / worst | 23.9 / 41.3 / 74.2 ms | 140 / 282 / 817 ms |
+| Press to picture, median / worst | 33.4 / 78.2 ms | 255 / 1107 ms |
+| Sound, 10 ms windows below 70 % level | 8 of about 61200 | 47 of about 61200, 11 of them silent |
+
+The desktop was busy with other work during the emulator's ten minutes (load about 29 on 16 threads). With a load of 7 to 10 the emulator showed
+17 to 18 frames a second, 116 to 119 ms after they were drawn. No device with a hardware encoder has been measured.
+
+With the emulator's network held to 400 kbit/s for five seconds, the picture stalls (4.7 s with a short queue in the network) or runs up to 2.7 s
+late (with a long one). It was clean and current again afterwards. The bit rate does not adapt to the network.
