@@ -3,6 +3,7 @@ package com.lkjsxc.akebono
 import com.lkjsxc.akebono.media.ActionOrder
 import com.lkjsxc.akebono.media.Codecs
 import com.lkjsxc.akebono.media.MediaTiming
+import com.lkjsxc.akebono.media.Speed
 import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -222,6 +223,12 @@ class Session(val peer: String, private val host: Host) {
                     .put("leftMs", (System.nanoTime() - timingOrigin) / 1e6))
             }
         }
+    }
+
+    val speed = Speed()
+
+    fun measure() {
+        connection?.getStats { stats -> Speed.reading(stats)?.let { host.post { if (live) speed.add(it) } } }
     }
 
     fun tell(message: JSONObject) {

@@ -27,6 +27,7 @@ servers (`AKEBONO_STUN`, by default Cloudflare's and Google's) see both ends' IP
   viewer and relay credential, not per address, so that it can stand behind a proxy that hides addresses (`server/limit.go`). Set `AKEBONO_JOIN_FILE` to a file with a secret code
   unless any device may use your server: without it a stranger can fill the relay.
 - Host app: `cd host && gradle :app:assembleDebug`. Point it at your server with `-Pakebono.server=https://example.org`, and
-  put the server's join code in the environment variable `AKEBONO_JOIN`.
+  put the server's join code in the environment variable `AKEBONO_JOIN`. Anyone who has that APK can use your server, so share it privately.
+  For `:app:assembleRelease`, name your key (alias `akebono`) in `AKEBONO_KEYSTORE` and its password in `AKEBONO_KEYSTORE_PASSWORD`.
 
 Apache-2.0. See `LICENSE` and `NOTICE`.

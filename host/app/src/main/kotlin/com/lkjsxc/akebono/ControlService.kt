@@ -143,7 +143,12 @@ class ControlService : AccessibilityService() {
             when (kind) {
                 "d" -> if (id !in fingers && fingers.size < GestureDescription.getMaxStrokeCount()) fingers[id] = Finger(x, y)
                 "m" -> fingers[id]?.let { if (!it.lifting) it.ahead += x to y }
-                "u" -> fingers[id]?.let { if (!it.lifting) { it.ahead += x to y; it.lifting = true } }
+                "u" -> fingers[id]?.let {
+                    if (it.lifting) return@let
+                    // A stroke that goes nowhere before the lift would take the speed out of a flick.
+                    if ((it.ahead.lastOrNull() ?: (it.x to it.y)) != x to y) it.ahead += x to y
+                    it.lifting = true
+                }
             }
             pump()
         }

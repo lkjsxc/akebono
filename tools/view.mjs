@@ -19,7 +19,8 @@ const at = (x, y) => page.evaluate(([x, y]) => {
 async function tour() {
   await page.click('[data-do=home]'); await page.waitForTimeout(1500);
   await page.mouse.move(...await at(.5, .75)); await page.mouse.down();
-  for (let i = 1; i <= 25; i++) { await page.mouse.move(...await at(.5, .75 - .5 * i / 25)); await page.waitForTimeout(12); }
+  const path = []; for (let i = 1; i <= 8; i++) path.push(await at(.5, .75 - .5 * i / 8));
+  for (const point of path) { await page.mouse.move(...point); await page.waitForTimeout(8); }
   await page.mouse.up(); await page.waitForTimeout(1500);
   await page.keyboard.type('settings', { delay: 90 }); await page.waitForTimeout(2000);
   await page.click('[data-do=back]'); await page.waitForTimeout(700);

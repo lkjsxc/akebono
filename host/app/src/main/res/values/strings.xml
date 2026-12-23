@@ -39,4 +39,12 @@
     <string name="pair_text">Scan it, or send yourself the link. It works once, for five minutes.</string>
     <string name="pair_send">Send link</string>
     <string name="close">Close</string>
+    <string name="speed">Last connection</string>
+    <string name="speed_picture">%1$d × %2$d, up to %3$d frames a second</string>
+    <string name="speed_encoding">Encoding %1$.0f ms, at worst %2$.0f ms (%3$s%4$s)</string>
+    <string name="speed_hardware">, hardware</string>
+    <string name="speed_software">, software</string>
+    <string name="speed_direct">Direct, round trip %1$.0f ms</string>
+    <string name="speed_relayed">Through the relay, round trip %1$.0f ms</string>
+    <string name="speed_copy">Copy all measurements</string>
 </resources>

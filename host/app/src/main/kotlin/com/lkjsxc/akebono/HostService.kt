@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.os.Looper
 import com.lkjsxc.akebono.media.PlaybackSound
 import com.lkjsxc.akebono.media.ScreenSource
+import com.lkjsxc.akebono.media.Speed
 import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -123,7 +124,22 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         ControlService.onChange = { main.post(::refresh) }
         MainActivity.onShown = { tellAll() }
         current = this
+        main.postDelayed(measure, 1000)
         refresh()
+    }
+
+    private val measure = object : Runnable {
+        override fun run() {
+            sessions.values.filter { it.live }.forEach { it.measure() }
+            main.postDelayed(this, 1000)
+        }
+    }
+
+    private fun keepSpeed(session: Session) {
+        val result = session.speed.result() ?: return
+        val prefs = getSharedPreferences("speed", MODE_PRIVATE)
+        result.put("at", System.currentTimeMillis()).put("viewer", session.name)
+        prefs.edit().putString("list", Speed.keep(JSONArray(prefs.getString("list", "[]")), result).toString()).apply()
     }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
@@ -247,6 +263,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         session.end()
         if (sessions[session.peer] !== session) return
         sessions.remove(session.peer)
+        keepSpeed(session)
         ControlService.instance?.forget(session)
         if (question?.first === session) { question = null; state = state.copy(asking = null) }
         // Not from inside one of the connection's own callbacks.
@@ -306,7 +323,8 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         current = null
         ControlService.instance?.showFrame(false)
         hub.close()
-        sessions.values.forEach { it.end(); ControlService.instance?.forget(it); it.close() }
+        main.removeCallbacks(measure)
+        sessions.values.forEach { keepSpeed(it); it.end(); ControlService.instance?.forget(it); it.close() }
         sessions.clear()
         stopSharing()
         video.dispose(); audio.dispose(); factory.dispose(); adm.release(); helper.dispose(); egl.release()

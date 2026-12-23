@@ -15,6 +15,12 @@ android {
         buildConfigField("String", "JOIN", "\"${providers.environmentVariable("AKEBONO_JOIN").getOrElse("")}\"")
         ndk { abiFilters += providers.gradleProperty("akebono.abi").getOrElse("arm64-v8a,x86_64").split(",") }
     }
+    // The signing key lives outside the repository. Without it the release build is unsigned.
+    providers.environmentVariable("AKEBONO_KEYSTORE").orNull?.let { store ->
+        val secret = providers.environmentVariable("AKEBONO_KEYSTORE_PASSWORD").get()
+        val own = signingConfigs.create("own") { storeFile = file(store); storePassword = secret; keyAlias = "akebono"; keyPassword = secret }
+        buildTypes.getByName("release") { signingConfig = own }
+    }
     buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
@@ -27,6 +33,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
+    // Android's own is only a stub outside a device.
+    testImplementation("org.json:json:20250517")
 }
 
 /** Every APK carries the notices: ours, and those of the parts it contains. */

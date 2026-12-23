@@ -3,6 +3,8 @@ package com.lkjsxc.akebono
 import android.Manifest
 import android.app.Activity
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -31,6 +33,8 @@ import android.widget.TextView
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import org.json.JSONArray
+import org.json.JSONObject
 
 private const val PAPER = 0xFFF4EFE6.toInt()
 private const val INK = 0xFF1F2A44.toInt()
@@ -142,8 +146,27 @@ class MainActivity : Activity() {
         if (viewers.isEmpty()) body.addView(text(getString(R.string.no_viewers), 16f, SOFT), space(top = 6))
         for (viewer in viewers) body.addView(row(viewer))
         body.addView(button(R.string.pair, s.sharing) { showPairing() }, space(top = 20))
+        drawSpeed()
         body.addView(button(R.string.turn_off, false) { HostService.send(this, HostService.STOP) }, space(top = 10))
         showQuestion(s.asking)
+    }
+
+    /** What the last connection measured. Copying it is the only way it leaves the device. */
+    private fun drawSpeed() {
+        val list = JSONArray(getSharedPreferences("speed", MODE_PRIVATE).getString("list", "[]"))
+        val last = list.optJSONObject(0) ?: return
+        val hardware = if (last.isNull("hardware")) "" else getString(if (last.getBoolean("hardware")) R.string.speed_hardware else R.string.speed_software)
+        val lines = listOf(
+            getString(R.string.speed_picture, last.getLong("width"), last.getLong("height"), last.getLong("framesPerSecond")),
+            getString(R.string.speed_encoding, last.getDouble("encodeMs"), last.getDouble("encodeWorstMs"), last.getString("codec"), hardware).trim(),
+            if (last.isNull("roundTripMs")) "" else getString(if (last.getBoolean("relayed")) R.string.speed_relayed else R.string.speed_direct, last.getDouble("roundTripMs")),
+        )
+        body.addView(text(getString(R.string.speed), 20f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)), space(top = 36))
+        body.addView(text(lines.filter { it.isNotEmpty() }.joinToString("\n"), 16f, SOFT).apply { setLineSpacing(0f, 1.2f) }, space(top = 6))
+        body.addView(link(R.string.speed_copy) {
+            val about = JSONObject().put("device", "${Build.MANUFACTURER} ${Build.MODEL}").put("android", Build.VERSION.RELEASE).put("connections", list)
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("akebono", about.toString(1)))
+        })
     }
 
     private fun showQuestion(name: String?) {

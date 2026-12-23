@@ -1,0 +1,38 @@
+package com.lkjsxc.akebono
+
+import com.lkjsxc.akebono.media.Speed
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class SpeedTest {
+    private fun reading(frames: Long, seconds: Double, encoder: String = "c2.a", roundTrip: Double? = null) =
+        Speed.Reading("H264", encoder, true, 720, 1600, frames, seconds, 30.0, roundTrip, false)
+
+    @Test fun everyIntervalCountsOnItsOwn() {
+        val speed = Speed()
+        speed.add(reading(100, 0.5, roundTrip = 20.0))   // 5 ms each
+        speed.add(reading(100, 0.5))                     // A still screen says nothing.
+        speed.add(reading(200, 1.3, roundTrip = 30.0))   // 8 ms each
+        speed.add(reading(10, 0.2, encoder = "c2.b"))    // 20 ms each, from new totals
+        val result = speed.result()!!
+        assertEquals(8.0, result.getDouble("encodeMs"), 0.0)
+        assertEquals(20.0, result.getDouble("encodeWorstMs"), 0.0)
+        assertEquals(25.0, result.getDouble("roundTripMs"), 0.0)
+        assertEquals("c2.b", result.getString("encoder"))
+    }
+
+    @Test fun nothingSentIsNoResult() {
+        assertNull(Speed().result())
+        assertNull(Speed().apply { add(reading(0, 0.0)) }.result())
+    }
+
+    @Test fun onlyTheNewestAreKept() {
+        var all = JSONArray()
+        for (i in 1..25) all = Speed.keep(all, JSONObject().put("n", i))
+        assertEquals(20, all.length())
+        assertEquals(25, all.getJSONObject(0).getInt("n"))
+    }
+}
