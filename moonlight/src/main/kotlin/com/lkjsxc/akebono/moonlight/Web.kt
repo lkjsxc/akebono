@@ -1,6 +1,7 @@
 package com.lkjsxc.akebono.moonlight
 
 import java.io.InputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -27,13 +28,16 @@ internal fun InputStream.readLineOrNull(limit: Int = 16_384): String? {
     }
 }
 
-/** Accepts connections and hands each to its own short-lived thread. */
-internal class Listener(private val socket: ServerSocket, name: String, private val handle: (Socket) -> Unit) : AutoCloseable {
+/** Accepts connections from whom [allows] lets in and hands each to its own short-lived thread. */
+internal class Listener(
+    private val socket: ServerSocket, name: String, private val allows: (InetAddress) -> Boolean, private val handle: (Socket) -> Unit,
+) : AutoCloseable {
     private val room = Semaphore(24)
     init {
         thread(name = name, isDaemon = true) {
             while (!socket.isClosed) {
                 val peer = runCatching { socket.accept() }.getOrNull() ?: continue
+                if (!runCatching { allows(peer.inetAddress) }.getOrDefault(false)) { runCatching { peer.close() }; Log.info("$name: not from this network"); continue }
                 if (!room.tryAcquire()) { peer.close(); continue }
                 thread(name = "$name-peer", isDaemon = true) {
                     try { peer.soTimeout = 15_000; peer.tcpNoDelay = true; handle(peer) }
@@ -51,11 +55,11 @@ internal class Request(val path: String, val query: Map<String, String>, val hos
 internal class Reply(val status: Int, val body: ByteArray, val type: String = "application/xml")
 
 internal object Web {
-    fun plain(at: InetSocketAddress, answer: (Request) -> Reply) =
-        Listener(ServerSocket().apply { reuseAddress = true; bind(at) }, "http") { serve(it, answer) }
+    fun plain(at: InetSocketAddress, allows: (InetAddress) -> Boolean, answer: (Request) -> Reply) =
+        Listener(ServerSocket().apply { reuseAddress = true; bind(at) }, "http", allows) { serve(it, answer) }
 
     /** Asks for the client's certificate but leaves the decision to [answer], so that a stranger gets a clear refusal. */
-    fun secure(at: InetSocketAddress, identity: Identity, answer: (Request) -> Reply): Listener {
+    fun secure(at: InetSocketAddress, identity: Identity, allows: (InetAddress) -> Boolean, answer: (Request) -> Reply): Listener {
         val password = CharArray(0)
         val keys = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null, null)
@@ -68,7 +72,7 @@ internal object Web {
             reuseAddress = true
             bind(at)
         }
-        return Listener(socket, "https") { serve(it, answer) }
+        return Listener(socket, "https", allows) { serve(it, answer) }
     }
 
     private fun serve(peer: Socket, answer: (Request) -> Reply) {

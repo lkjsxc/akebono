@@ -1,6 +1,8 @@
 package com.lkjsxc.akebono.stream
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
@@ -36,6 +38,7 @@ class MoonlightLink(private val service: HostService) {
 
     private val main = Handler(Looper.getMainLooper())
     private val name = Settings.Global.getString(service.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
+    private val net = service.getSystemService(ConnectivityManager::class.java)
     private val nsd = service.getSystemService(NsdManager::class.java)
     private var host: MoonlightHost? = null
     private var closed = false
@@ -56,6 +59,10 @@ class MoonlightLink(private val service: HostService) {
             return pin
         }
         override fun refusal() = if (service.projection == null) "Share the screen on the device first." else null
+        @Suppress("DEPRECATION") // The replacement reports changes and has no answer for right now.
+        override fun mobileInterfaces() = net.allNetworks.filter { net.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true &&
+            net.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true }
+            .mapNotNull { net.getLinkProperties(it)?.interfaceName }.toSet()
         override fun onPaired(client: PairedClient) { changed() }
         override fun onStreaming(client: PairedClient?) {
             val before = viewer

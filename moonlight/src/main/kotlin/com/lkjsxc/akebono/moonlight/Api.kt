@@ -30,6 +30,8 @@ interface Owner {
     fun askPin(address: String): String?
     /** Why a stream cannot start now, shown by the client; null when it can. */
     fun refusal(): String? = null
+    /** Names of the interfaces that lead to a mobile network, whose other users are strangers. Asked for each connection. */
+    fun mobileInterfaces(): Set<String> = emptySet()
     fun onPaired(client: PairedClient) {}
     fun onStreaming(client: PairedClient?) {}
 }

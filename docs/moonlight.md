@@ -37,6 +37,14 @@ Weak points of the protocol itself, not of this implementation:
 - A device on the same network that asks to pair first could be given the PIN another device shows. When two addresses ask at once, both
   are refused; the question names the address that asked.
 
+## Who is answered
+
+The three TCP ports close a connection at once, before reading anything, unless it comes from the device itself or from inside the address
+prefix of one of the device's own networks, looked up for each connection. Wi-Fi, Ethernet, a hotspot and a VPN count; mobile data does not. So
+a phone's public IPv6 address answers nobody outside its own network. It also means that a client in another subnet is refused, even in the
+same house, and so is one behind a VPN that gives the device a prefix of its own address only (/32 or /128). The UDP ports are open only during
+a stream and take packets only from the address of the paired client that started it.
+
 So: fine on a trusted local network, not to be exposed to the internet by port forwarding. Carried inside akebono's own encrypted
 connection, all of the above is covered.
 

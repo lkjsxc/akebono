@@ -30,13 +30,15 @@ class MoonlightHost(
     private val identity = Identity.of(store)
     private val pairing = Pairing(identity, owner, ::trust)
     private val listeners = listOf(
-        Web.plain(ports.at(ports.http), ::plain),
-        Web.secure(ports.at(ports.https), identity, ::secure),
-        Listener(ServerSocket().apply { reuseAddress = true; bind(ports.at(ports.rtsp)) }, "rtsp", ::rtsp),
+        Web.plain(ports.at(ports.http), ::nearby, ::plain),
+        Web.secure(ports.at(ports.https), identity, ::nearby, ::secure),
+        Listener(ServerSocket().apply { reuseAddress = true; bind(ports.at(ports.rtsp)) }, "rtsp", ::nearby, ::rtsp),
     )
     @Volatile private var session: Session? = null
     @Volatile private var closed = false
     private var announced = emptyMap<String, String>()
+
+    private fun nearby(peer: InetAddress) = Nearby.allows(peer, owner.mobileInterfaces())
 
     private fun trust(certificate: X509Certificate) {
         val client = PairedClient(certificate.encoded, System.currentTimeMillis())
