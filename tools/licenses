@@ -1,0 +1,15 @@
+#!/bin/bash
+# Writes server/web/licenses.txt: our notice, then the licence of every module the server is built from.
+set -euo pipefail
+cd "$(dirname "$0")/../server"
+{
+  cat ../NOTICE
+  printf '\nThis server also contains the following modules.\n'
+  go list -m -f '{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}' all | while read -r path version dir; do
+    grep -q "$path $version" go.mod || continue
+    printf '\n== %s %s\n\n' "$path" "$version"
+    cat "$dir"/LICENSE*  2>/dev/null || cat "$dir"/LICENSES/*
+  done
+  printf '\n== Go standard library\n\n'
+  cat "$(go env GOROOT)/LICENSE"
+} > web/licenses.txt

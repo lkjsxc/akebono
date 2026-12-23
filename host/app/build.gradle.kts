@@ -26,3 +26,20 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
 }
+
+/** Every APK carries the notices: ours, and those of the parts it contains. */
+abstract class Notices : DefaultTask() {
+    @get:InputFiles abstract val from: ConfigurableFileCollection
+    @get:OutputDirectory abstract val into: DirectoryProperty
+    @TaskAction fun copy() {
+        val folder = into.get().dir("licenses").asFile.apply { mkdirs() }
+        from.forEach { it.copyTo(folder.resolve(it.name), overwrite = true) }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val task = tasks.register<Notices>("notices${variant.name.replaceFirstChar(Char::uppercase)}") {
+        from.from(rootDir.resolve("../NOTICE"), rootDir.resolve("../LICENSE"), fileTree(rootDir.resolve("licenses")))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(task, Notices::into)
+}

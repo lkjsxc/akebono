@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"net"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -195,4 +197,28 @@ func TestIdleConnectionStillDelivers(t *testing.T) {
 	viewer, _ := dial(t, ctx, url)
 	wsjson.Write(ctx, viewer, envelope{Type: "viewer", Host: id})
 	read(t, ctx, host, "viewer")
+}
+
+// The binary must carry our notice and the licence of every module in it. tools/licenses writes the file.
+func TestLicensesAreServed(t *testing.T) {
+	served, err := webFiles.ReadFile("web/licenses.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notice, err := os.ReadFile("../NOTICE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(served), string(notice)) {
+		t.Error("licenses.txt does not begin with NOTICE")
+	}
+	mod, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`(?m)^(?:require )?\s*(\S+\.\S+/\S+ v\S+)`).FindAllStringSubmatch(string(mod), -1) {
+		if !strings.Contains(string(served), "== "+m[1]) {
+			t.Errorf("no licence for %s", m[1])
+		}
+	}
 }

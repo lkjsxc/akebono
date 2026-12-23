@@ -12,7 +12,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   transform: translateY(calc(100% - var(--rise, 0) * 100%)); transition: transform 1s cubic-bezier(.2, .7, .2, 1); }
 #words { width: min(100% - 48px, 600px); margin: 32px auto 48px; }
 h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
-#detail { margin-top: 10px; color: var(--soft); max-width: 46ch; }
+#detail { margin-top: 10px; color: var(--soft); max-width: 46ch; text-wrap: pretty; }
+:lang(ja) :is(h1, #detail, #notice) { word-break: auto-phrase; }
 #devices { list-style: none; padding: 0; margin-top: 24px; }
 #devices li { display: flex; align-items: center; border-top: 1px solid var(--line); }
 #devices li:last-child { border-bottom: 1px solid var(--line); }
@@ -43,6 +44,15 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
   #stage { flex-direction: column; }
   #dock { flex-direction: row; width: auto; justify-content: space-around; gap: 0; padding: 4px 6px max(4px, env(safe-area-inset-bottom)); }
   #dock hr, #delay { display: none; }
-  #dock button { flex: 1; min-width: 0; padding: 7px 0; font-size: 11px; }
+  #dock button { flex: 1 0 auto; padding: 7px 0; font-size: 11px; white-space: nowrap; }
+  :lang(ja) #dock button { font-size: 10px; }
+}
+/* A phone on its side: every control stays in reach, so the names give way. They remain for screen readers. */
+@media (max-height: 560px) and (min-aspect-ratio: 1/1) {
+  #dock { width: 64px; gap: 0; padding-block: 4px; }
+  #dock button { flex: 0 1 46px; align-content: center; padding: 0; }
+  #dock span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #dock hr { height: 4px; }
+  #delay { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #sky i { transition: none; } }
