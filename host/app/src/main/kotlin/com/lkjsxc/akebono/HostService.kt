@@ -53,6 +53,8 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         var state = HostState()
             private set(value) { field = value; onState?.invoke() }
         var onState: (() -> Unit)? = null
+        internal var current: HostService? = null
+            private set
 
         fun start(context: Context) {
             context.getSharedPreferences("host", MODE_PRIVATE).edit().putBoolean("on", true).apply()
@@ -67,7 +69,8 @@ class HostService : Service(), HubClient.Listener, Session.Host {
     private val sessions = linkedMapOf<String, Session>()
     private lateinit var viewers: Viewers
     private lateinit var hub: HubClient
-    private lateinit var egl: EglBase
+    internal lateinit var egl: EglBase
+        private set
     private lateinit var helper: SurfaceTextureHelper
     private lateinit var adm: JavaAudioDeviceModule
     private val sound = PlaybackSound()
@@ -76,7 +79,8 @@ class HostService : Service(), HubClient.Listener, Session.Host {
     override lateinit var audio: AudioTrack
     private lateinit var observer: org.webrtc.CapturerObserver
     private var projection: MediaProjection? = null
-    private var screen: ScreenSource? = null
+    internal var screen: ScreenSource? = null
+        private set
     private var question: Pair<Session, (Boolean) -> Unit>? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -113,6 +117,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         getSystemService(DisplayManager::class.java).registerDisplayListener(turned, main)
         ControlService.onChange = { main.post(::refresh) }
         MainActivity.onShown = { tellAll() }
+        current = this
         refresh()
     }
 
@@ -283,6 +288,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(turned)
         ControlService.onChange = null
         MainActivity.onShown = null
+        current = null
         ControlService.instance?.showFrame(false)
         hub.close()
         sessions.values.forEach { it.close() }

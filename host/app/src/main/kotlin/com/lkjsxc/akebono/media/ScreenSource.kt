@@ -9,10 +9,11 @@ import android.view.Display
 import android.view.Surface
 import org.webrtc.CapturerObserver
 import org.webrtc.SurfaceTextureHelper
+import java.util.concurrent.CopyOnWriteArraySet
 
 /**
- * The screen as WebRTC frames. Android allows one virtual display per consent,
- * so it lives as long as the consent does and idles without a surface.
+ * The screen as frames, for WebRTC and any [ScreenSink]. Android allows one virtual display per consent,
+ * so all of them share it; it lives as long as the consent does and idles without a surface.
  */
 class ScreenSource(
     context: Context,
@@ -26,6 +27,7 @@ class ScreenSource(
     private val surface = Surface(helper.surfaceTexture)
     private var virtual: VirtualDisplay? = null
     @Volatile private var active = false
+    private val sinks = CopyOnWriteArraySet<ScreenSink>()
 
     var size = measure()
         private set
@@ -45,6 +47,7 @@ class ScreenSource(
                 if (MediaTiming.testing) MediaTiming.capture()
                 observer.onFrameCaptured(frame)
             }
+            for (sink in sinks) sink.onFrame(frame)
         }
         virtual = projection.createVirtualDisplay(
             "akebono", size.x, size.y, density, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, null, null, helper.handler,
@@ -55,8 +58,14 @@ class ScreenSource(
     fun setActive(value: Boolean) {
         if (active == value) return
         active = value
-        virtual?.surface = if (value) surface else null
+        aim()
     }
+
+    /** Call this and [remove] on the main thread. */
+    fun add(sink: ScreenSink) { sinks += sink; aim(); repeatFrame() }
+    fun remove(sink: ScreenSink) { sinks -= sink; aim() }
+
+    private fun aim() { virtual?.surface = if (active || sinks.isNotEmpty()) surface else null }
 
     /** Returns true when the screen turned and the picture has a new shape. */
     fun refreshSize(): Boolean {
@@ -73,6 +82,7 @@ class ScreenSource(
 
     fun stop() {
         active = false
+        sinks.clear()
         helper.stopListening()
         virtual?.release()
         virtual = null

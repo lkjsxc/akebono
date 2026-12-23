@@ -27,6 +27,10 @@ class PressReceiver : BroadcastReceiver() {
         val label = intent.getStringExtra("label")
         val found = WindowInspector.getGlobalWindowViews().flatMap(::below).filterIsInstance<TextView>()
             .firstOrNull { it.isShown && it.hasOnClickListeners() && it.text.toString() == label }
+        if (intent.hasExtra("sink")) {
+            trySink(context, goAsync())
+            return
+        }
         if (intent.hasExtra("where")) {
             val at = IntArray(2).also { found?.getLocationOnScreen(it) }
             val screen = context.resources.displayMetrics.let { android.graphics.Point(it.widthPixels, it.heightPixels) }
@@ -36,6 +40,33 @@ class PressReceiver : BroadcastReceiver() {
             return
         }
         resultData = if (found?.performClick() == true) "pressed" else "absent"
+    }
+
+    /** Reads the shared screen through a sink of another shape for two seconds: how many frames, and the last one as a file. */
+    private fun trySink(context: Context, pending: PendingResult) {
+        val screen = HostService.current?.screen ?: return pending.finish()
+        val reader = android.media.ImageReader.newInstance(1280, 720, android.graphics.PixelFormat.RGBA_8888, 3)
+        val sink = com.lkjsxc.akebono.media.SurfaceSink(HostService.current!!.egl.eglBaseContext, reader.surface, 1280, 720)
+        val main = android.os.Handler(context.mainLooper)
+        var frames = 0
+        var last: android.graphics.Bitmap? = null
+        reader.setOnImageAvailableListener({
+            val image = it.acquireLatestImage() ?: return@setOnImageAvailableListener
+            frames++
+            val plane = image.planes[0]
+            last = android.graphics.Bitmap.createBitmap(plane.rowStride / 4, 720, android.graphics.Bitmap.Config.ARGB_8888)
+                .apply { copyPixelsFromBuffer(plane.buffer) }
+            image.close()
+        }, main)
+        screen.add(sink)
+        main.postDelayed({
+            screen.remove(sink)
+            sink.close()
+            reader.close()
+            context.openFileOutput("sink.png", Context.MODE_PRIVATE).use { last?.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
+            pending.resultData = "$frames frames"
+            pending.finish()
+        }, 2000)
     }
 
     private fun below(view: View): List<View> =
