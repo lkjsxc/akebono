@@ -27,7 +27,7 @@ object Codecs {
         val settings = lines.drop(at + 1).takeWhile { !it.startsWith("m=") }.filter { it.startsWith("a=fmtp:") }
             .associate { it.removePrefix("a=fmtp:").substringBefore(' ') to it.substringAfter(' ').lowercase() }
         fun profile(type: String): Int {
-            if (names[type] != "H264") return 0
+            if (names[type] != "H264" || "H264" !in first) return 0
             val text = settings[type] ?: return profiles.size
             // Without packetization-mode=1 every picture has to be cut into slices as small as a packet.
             val split = if ("packetization-mode=1" in text) 0 else profiles.size
