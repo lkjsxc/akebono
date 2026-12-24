@@ -19,3 +19,6 @@ also try `?path=relay` against a deployed server.
 Delay: open `DelayActivity` with adb, then `view.mjs URL PROFILE OUT measure 60`.
 Press akebono's own buttons with `tools/press`, Android's with `tools/tap`: its `uiautomator dump` suspends accessibility services for a moment,
 which changes akebono's screen and stops its touch input. Viewers cannot touch or type while `MainActivity` is in front: press Home first.
+Games: `tools/game.mjs URL PROFILE OUT` shows a detailed moving scene (`GameActivity`) and reports delay, frames, size, bitrate and quality against the source.
+An emulator has no hardware encoder: `adb shell run-as com.lkjsxc.akebono touch files/soft` puts Android's software one in its place and treats the network as one
+at home. Run it with `-gpu host` and 8 cores, or its own load is what you measure; at full size the software encoder alone takes about 40 ms.
