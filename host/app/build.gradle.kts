@@ -8,8 +8,8 @@ android {
         minSdk = 30
         // 37 would add a local network prompt that this app does not need.
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
         buildConfigField("String", "SERVER", "\"${providers.gradleProperty("akebono.server").getOrElse("https://akebono.lkjsxc.com")}\"")
         // For a server that asks for one. It lets a device use that server; it opens no device.
         buildConfigField("String", "JOIN", "\"${providers.environmentVariable("AKEBONO_JOIN").getOrElse("")}\"")

@@ -2,7 +2,7 @@
 // Prints one JSON line. browser.mjs chooses the browser. RECORD names a folder for the page as JPEG frames,
 // 1920 by 1080, with frames.txt for ffmpeg's concat reader; browsers other than Chromium write a WebM there themselves.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { engine, launch } from './browser.mjs';
+import { engine, launch, shaped } from './browser.mjs';
 const [url, profile, out, mode, count = '60'] = process.argv.slice(2);
 const record = process.env.RECORD, viewport = record ? { width: 1920, height: 1080 } : { width: 1100, height: 860 };
 const context = await launch(profile, { viewport, ...record && engine !== 'chromium' && { recordVideo: { dir: record, size: viewport } } });
@@ -52,21 +52,7 @@ async function tour() {
   await page.click('[data-do=home]'); await page.waitForTimeout(1800);
 }
 try {
-  // A local test relay can run tools/shape.py on another port. Change only
-  // the viewer leg, leaving the phone and signaling server untouched.
-  if (process.env.TURN_PROXY_PORT) {
-    await page.addInitScript(port => {
-      const Native = window.RTCPeerConnection;
-      window.RTCPeerConnection = class extends Native {
-        setConfiguration(config) {
-          for (const server of config.iceServers) {
-            server.urls = server.urls.map(url => url.replace(/^(turn:[^:]+:)\d+(?=\?transport=udp$)/, (_, prefix) => prefix + port));
-          }
-          super.setConfiguration(config);
-        }
-      };
-    }, Number(process.env.TURN_PROXY_PORT));
-  }
+  await shaped(page);
   if (record) await startRecording();
   await page.goto(url);
   // A browser that has not opened this device before asks first.

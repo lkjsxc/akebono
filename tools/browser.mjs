@@ -9,3 +9,13 @@ const own = {
   webkit: { env: { ...process.env, PULSE_SERVER: '/dev/null', PIPEWIRE_REMOTE: 'none', ALSA_CONFIG_PATH: '/dev/null', GST_PLUGIN_FEATURE_RANK: 'fakeaudiosink:MAX' } },
 };
 export const launch = (profile, options = {}) => playwright[engine].launchPersistentContext(profile, { ...options, ...own[engine] });
+/** With TURN_PROXY_PORT the viewer reaches a local test relay through tools/shape.py on that port. The device's own leg is left as it is. */
+export const shaped = page => process.env.TURN_PROXY_PORT && page.addInitScript(port => {
+  const Native = window.RTCPeerConnection;
+  window.RTCPeerConnection = class extends Native {
+    setConfiguration(config) {
+      for (const server of config.iceServers) server.urls = server.urls.map(url => url.replace(/^(turn:[^:]+:)\d+(?=\?transport=udp$)/, (_, prefix) => prefix + port));
+      super.setConfiguration(config);
+    }
+  };
+}, Number(process.env.TURN_PROXY_PORT));

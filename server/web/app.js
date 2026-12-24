@@ -209,6 +209,19 @@ $('dock').addEventListener('click', event => {
   if (what === 'leave') link.close('left');
 });
 $('dock').addEventListener('pointerdown', event => event.preventDefault()); // Keep the keyboard open.
+
+// In full screen the picture has the whole display. The buttons come when the pointer nears their edge, and a resting pointer goes.
+let resting;
+function stir(event) {
+  if (!document.fullscreenElement) return;
+  const { right, bottom } = $('stage').getBoundingClientRect(), wide = matchMedia('(min-aspect-ratio: 1/1)').matches;
+  $('stage').classList.toggle('near', !event || (wide ? right - event.clientX : bottom - event.clientY) < 110);
+  $('stage').classList.remove('resting');
+  clearTimeout(resting);
+  resting = setTimeout(() => { $('stage').classList.remove('near'); $('stage').classList.add('resting'); }, 2500);
+}
+for (const type of ['pointermove', 'pointerdown']) addEventListener(type, stir);
+document.addEventListener('fullscreenchange', () => { clearTimeout(resting); $('stage').classList.remove('near', 'resting'); stir(); });
 addEventListener('blur', () => { held.clear(); link?.live && link.send({ k: 'x' }); });
 
 setInterval(async () => {
