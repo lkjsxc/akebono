@@ -28,8 +28,14 @@ function door(name, rise, { action, run, quiet, devices = [], steps = [] } = {})
   $('steps').replaceChildren(...steps.map(step => Object.assign(document.createElement('li'), { textContent: step })));
 }
 
-async function list() {
+// Whoever turns to something else must not be brought back by the attempt under way, or by the next.
+function stop() {
   clearTimeout(retry);
+  link?.close('replaced');
+}
+
+async function list() {
+  stop();
   history.replaceState(null, '', location.pathname + location.search);
   const known = (await hosts.all()).sort((a, b) => b.seen - a.seen);
   const label = host => host.name || words.device;
@@ -50,8 +56,7 @@ async function list() {
 }
 
 function connect(host, secret) {
-  clearTimeout(retry);
-  link?.close('replaced');
+  stop();
   current = host;
   history.replaceState(null, '', `${location.pathname}${location.search}#${host}`);
   const cancel = { action: words.cancel, quiet: true, run: () => link.close('left') };
@@ -78,7 +83,8 @@ function connect(host, secret) {
     if (reason === 'lost' || reason === 'offline') {
       if (reason === 'lost') notice(words.lost);
       if (reason === 'offline') door('offline', .05, { action: words.all, run: list });
-      retry = setTimeout(() => connect(host), Math.min(15000, 500 * 2 ** attempt++));
+      // Unreachable is not used up: a link opened a little early must still pair. After a connection it has done its work.
+      retry = setTimeout(() => connect(host, reason === 'offline' ? secret : undefined), Math.min(15000, 500 * 2 ** attempt++));
       return;
     }
     // Networks lose the first packets now and then; only what fails three times needs a person.
@@ -107,7 +113,7 @@ function remember(id, more) {
 // Any page can link here, and whoever types into a screen should know whose it is.
 async function meet(host, secret) {
   if ((await hosts.all()).some(known => known.id === host)) return connect(host, secret);
-  link?.close('replaced');
+  stop();
   door('meet', .3, { action: words.connect, run: () => connect(host, secret) });
 }
 
