@@ -51,7 +51,8 @@ object Identity {
     }.getOrDefault(false)
 }
 
-data class Viewer(val key: String, val name: String, val lastSeen: Long)
+/** [room] is where it finds this device again: the secret of a [Room]. */
+data class Viewer(val key: String, val name: String, val lastSeen: Long, val room: String)
 
 /** Paired viewers. Removing one here is what revokes it. */
 class Viewers(context: Context) {
@@ -60,16 +61,17 @@ class Viewers(context: Context) {
     @Synchronized fun all(): List<Viewer> {
         val list = JSONArray(prefs.getString("list", "[]"))
         return (0 until list.length()).map { list.getJSONObject(it) }
-            .map { Viewer(it.getString("key"), it.getString("name"), it.getLong("seen")) }
+            // One paired by a version that used a server has no room, and must be paired again.
+            .filter { it.has("room") }.map { Viewer(it.getString("key"), it.getString("name"), it.getLong("seen"), it.getString("room")) }
     }
 
-    fun knows(key: String) = all().any { it.key == key }
+    fun find(key: String) = all().find { it.key == key }
 
     @Synchronized fun put(viewer: Viewer) = save(all().filter { it.key != viewer.key } + viewer)
     @Synchronized fun remove(key: String) = save(all().filter { it.key != key })
 
     private fun save(list: List<Viewer>) {
-        val json = JSONArray(list.map { JSONObject().put("key", it.key).put("name", it.name).put("seen", it.lastSeen) })
+        val json = JSONArray(list.map { JSONObject().put("key", it.key).put("name", it.name).put("seen", it.lastSeen).put("room", it.room) })
         prefs.edit().putString("list", json.toString()).commit()
     }
 }
@@ -85,6 +87,12 @@ object Pairing {
     private var secret: ByteArray? = null
     private var expires = 0L
 
+    /** Where whoever holds the link meets this device. */
+    @Synchronized fun room(now: Long) = secret?.takeIf { now <= expires }?.let { Room.of(it) }
+
+    /** What the QR code holds. */
+    fun link(now: Long) = "${BuildConfig.PAGE}#${Identity.id}.${open(now)}"
+
     fun open(now: Long): String {
         val fresh = ByteArray(16).also { SecureRandom().nextBytes(it) }
         synchronized(this) { secret = fresh; expires = now + LIFETIME_MS }
@@ -92,15 +100,17 @@ object Pairing {
         return Protocol.b64(fresh)
     }
 
+    /** Uses the link up, and gives the room its viewer keeps. */
     fun redeem(proof: String, hostNonce: String, viewerKey: String, now: Long) =
-        check(proof, hostNonce, viewerKey, now).also { if (it) onChange?.invoke() }
+        check(proof, hostNonce, viewerKey, now).also { if (it != null) onChange?.invoke() }
 
-    @Synchronized private fun check(proof: String, hostNonce: String, viewerKey: String, now: Long): Boolean {
-        val current = secret ?: return false
-        if (now > expires) return false.also { secret = null }
-        val given = runCatching { Protocol.unb64(proof) }.getOrNull() ?: return false
+    @Synchronized private fun check(proof: String, hostNonce: String, viewerKey: String, now: Long): Room? {
+        val current = secret ?: return null
+        if (now > expires) return null.also { secret = null }
+        val given = runCatching { Protocol.unb64(proof) }.getOrNull() ?: return null
         val valid = MessageDigest.isEqual(Protocol.pairProof(current, hostNonce, viewerKey), given)
-        if (valid) secret = null
-        return valid
+        if (!valid) return null
+        secret = null
+        return Room.of(current, viewerKey)
     }
 }

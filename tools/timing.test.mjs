@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { intervals, hostTiming, splitInput } from '../server/web/timing.js';
+import { intervals, hostTiming, splitInput } from '../web/timing.js';
 
 test('use interval deltas and the matching packet, frame or jitter count', () => {
   const start = {

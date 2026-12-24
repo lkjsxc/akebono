@@ -67,6 +67,7 @@ class MainActivity : Activity() {
     private var asking: Dialog? = null
     private var confirming: Dialog? = null
     private var typingPin: Dialog? = null
+    private var relaying: Dialog? = null
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -108,6 +109,7 @@ class MainActivity : Activity() {
         // Before viewers may touch again: these windows can still be on their way out. The question returns with the screen.
         pairing?.dismiss()
         confirming?.dismiss()
+        relaying?.dismiss()
         asking?.dismiss(); asking = null
         typingPin?.dismiss(); typingPin = null
         count--
@@ -160,6 +162,7 @@ class MainActivity : Activity() {
         val names = viewers.groupingBy { it.name }.eachCount()
         for (viewer in viewers) body.addView(row(viewer, names[viewer.name]!! > 1, viewer.key in s.connectedKeys))
         body.addView(button(R.string.pair, s.sharing) { showPairing() }, space(top = 20))
+        drawRelay()
         drawMoonlight(s.moonlight)
         if (s.connected.isEmpty()) {
             drawSpeed()
@@ -213,20 +216,66 @@ class MainActivity : Activity() {
             addView(field, space(top = 16))
             addView(button(R.string.allow, true) { allow() }, space(top = 20))
             addView(button(R.string.refuse, false) { reply(null) }, space(top = 10))
-            // The keyboard is up from the start, and Android no longer moves a window out of its way.
-            setOnApplyWindowInsetsListener { view, insets ->
-                view.setPadding(dp(24), dp(28), dp(24), dp(28) + insets.getInsets(WindowInsets.Type.ime()).bottom)
-                insets
-            }
+            aboveKeyboard()
         }.apply {
             setCancelable(false)
-            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            @Suppress("DEPRECATION") // Without it the keyboard's height is not reported.
-            window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            window?.setDecorFitsSystemWindows(false)
+            typing()
             show()
         }
         field.requestFocus()
+    }
+
+    /** The keyboard is up from the start, and Android no longer moves a window out of its way. */
+    private fun LinearLayout.aboveKeyboard() = setOnApplyWindowInsetsListener { view, insets ->
+        view.setPadding(dp(24), dp(28), dp(24), dp(28) + insets.getInsets(WindowInsets.Type.ime()).bottom)
+        insets
+    }
+
+    private fun Dialog.typing() {
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        @Suppress("DEPRECATION") // Without it the keyboard's height is not reported.
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window?.setDecorFitsSystemWindows(false)
+    }
+
+    private fun drawRelay() {
+        val address = OwnRelay(this).address
+        body.addView(text(getString(R.string.relay), 20f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)), space(top = 36))
+        body.addView(text(if (address.isEmpty()) getString(R.string.relay_none) else getString(R.string.relay_set, address), 16f, SOFT), space(top = 6))
+        body.addView(button(if (address.isEmpty()) R.string.relay_add else R.string.relay_change, false) { showRelay() }, space(top = 14))
+    }
+
+    private fun showRelay() {
+        if (!shown) return
+        val relay = OwnRelay(this)
+        fun field(label: Int, kind: Int) = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or kind
+            setHint(label)
+            textSize = 17f
+            setTextColor(INK)
+            setHintTextColor(SOFT)
+            backgroundTintList = ColorStateList.valueOf(INK)
+        }
+        val address = field(R.string.relay_address, InputType.TYPE_TEXT_VARIATION_URI).apply { setText(relay.address) }
+        val secret = field(R.string.relay_secret, InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val done = { a: String, s: String -> relay.set(a, s); relaying?.dismiss(); draw() }
+        relaying = sheet {
+            addView(text(getString(R.string.relay), 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
+            addView(text(getString(R.string.relay_text), 16f, SOFT), space(top = 8))
+            addView(address, space(top = 16))
+            addView(secret, space(top = 8))
+            addView(button(R.string.relay_save, true) {
+                val a = address.text.toString().trim()
+                val s = secret.text.toString().trim()
+                if (!OwnRelay.accepts(a)) { address.error = getString(R.string.relay_wrong); address.requestFocus() }
+                else if (s.isEmpty()) secret.requestFocus()
+                else done(a, s)
+            }, space(top = 20))
+            if (relay.address.isNotEmpty()) addView(button(R.string.remove, false) { done("", "") }, space(top = 10))
+            addView(button(R.string.close, false) { relaying?.dismiss() }, space(top = 10))
+            aboveKeyboard()
+        }.apply { typing(); show() }
+        address.requestFocus()
     }
 
     /** What the last connection measured. Copying it is the only way it leaves the device. */
@@ -252,6 +301,7 @@ class MainActivity : Activity() {
         if (asking != null) return
         pairing?.dismiss()
         confirming?.dismiss()
+        relaying?.dismiss()
         asking = sheet {
             addView(text(getString(R.string.ask_title, name), 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
             addView(text(getString(R.string.ask_text), 16f, SOFT), space(top = 8))
@@ -263,7 +313,7 @@ class MainActivity : Activity() {
 
     private fun showPairing() {
         if (!shown) return
-        val link = "${BuildConfig.SERVER}/#${Identity.id}.${Pairing.open(System.currentTimeMillis())}"
+        val link = Pairing.link(System.currentTimeMillis())
         pairing = sheet {
             addView(text(getString(R.string.pair_title), 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
             addView(text(getString(R.string.pair_text), 16f, SOFT), space(top = 8))

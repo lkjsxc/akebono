@@ -1,6 +1,6 @@
 // What happens to a session when things around it change: life.mjs URL PROFILE OUT [ONLY]
 // Same needs as try.mjs, and AKEBONO_RESTART, a shell command that restarts the server. It leaves the browser paired.
-import { adb, check, finish, live, page, run, sleep, url, visit } from './lib.mjs';
+import { adb, check, finish, live, measuring, page, run, sleep, url, visit } from './lib.mjs';
 const sh = command => run('bash', ['-c', command], 45000);
 const notice = () => page.evaluate(() => document.querySelector('#notice').hidden ? '' : document.querySelector('#notice').textContent);
 const title = () => page.evaluate(() => document.querySelector('#door').hidden ? '' : document.querySelector('#title').textContent);
@@ -12,7 +12,7 @@ const until = async (test, ms) => { const end = Date.now() + ms; while (Date.now
 const pair = async () => {
   const link = sh('tools/press --link').trim();
   adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.MainActivity');
-  await visit(link.replace('/#', '/?measure#'));
+  await visit(measuring(link));
   await until(async () => /Allow it/.test(await title()), 8000);
   const asked = await title();
   sh('tools/press Allow');

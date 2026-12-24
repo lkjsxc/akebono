@@ -1,5 +1,6 @@
-# A viewer on another network: pairs with the link in the AKEBONO_LINK secret (single use, five minutes, and someone must
-# press Allow on the device), then measures touch-to-picture delay directly and through the relay.
+# A viewer on another network: this runner serves the viewer page to its own browser, finds the device through the public message relays, pairs
+# with the link in the AKEBONO_LINK secret (single use, five minutes, and someone must press Allow on the device), then measures
+# touch-to-picture delay. relayed: also through the relay set up on the device.
 name: outside
 on:
   workflow_dispatch:
@@ -7,6 +8,8 @@ on:
       browser:
         type: choice
         options: [chromium, firefox, webkit]
+      relayed:
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -20,14 +23,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: npm install --no-save --no-package-lock playwright && npx playwright install --with-deps --only-shell ${{ inputs.browser }}
-      - name: Pair, then measure both paths
+      - name: Pair, then measure
         run: |
           mkdir out
-          at() { echo "${LINK/\/#/\/?$1#}"; }
-          shopt -u patsub_replacement 2>/dev/null || true
-          status=0
+          node tools/relay.mjs 8080 &
+          at() { echo "http://localhost:8080/?$1#${LINK#*#}"; }
+          sleep 1
           node tools/view.mjs "$(at measure)" profile out/direct measure 60 | tee out/direct.json
-          node tools/view.mjs "$(at 'measure&path=relay')" profile out/relayed measure 60 | tee out/relayed.json
+          if ${{ inputs.relayed }}; then node tools/view.mjs "$(at 'measure&path=relay')" profile out/relayed measure 60 | tee out/relayed.json; fi
           RECORD=out/frames node tools/view.mjs "$(at '')" profile out/shown tour | tee out/shown.json
           ! grep -l '"error"' out/*.json
       - uses: actions/upload-artifact@v5

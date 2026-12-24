@@ -10,18 +10,23 @@ import android.widget.TextView
 
 /**
  * Debug builds only, and only for adb: presses or finds akebono's own button with the given label, hands out a pairing link,
- * or removes all viewers.
+ * sets the relay, or removes all viewers.
  * uiautomator would suspend the accessibility service and so change the very screen it reads.
  */
 class PressReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.hasExtra("link")) {
-            resultData = "${BuildConfig.SERVER}/#${Identity.id}.${Pairing.open(System.currentTimeMillis())}"
+            resultData = Pairing.link(System.currentTimeMillis())
             return
         }
         if (intent.hasExtra("revoke")) {
             for (viewer in Viewers(context).all()) HostService.send(context, HostService.REVOKE) { putExtra("key", viewer.key) }
             resultData = "removed"
+            return
+        }
+        intent.getStringExtra("relay")?.let {
+            OwnRelay(context).set(it, intent.getStringExtra("secret") ?: "")
+            resultData = "set"
             return
         }
         val label = intent.getStringExtra("label")

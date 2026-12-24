@@ -1,6 +1,9 @@
 import { hosts, Link } from './link.js';
 import { words } from './words.js';
 
+// Nobody else's page may hold this one.
+if (top !== self) throw new Error('akebono does not run inside another page');
+
 const $ = id => document.getElementById(id);
 const video = $('screen'), glass = $('glass'), keys = $('keys');
 const query = new URLSearchParams(location.search);
@@ -56,9 +59,9 @@ function connect(host, secret) {
   const mine = link = new Link(host, secret, { relayOnly: query.get('path') === 'relay' });
   const on = (type, run) => mine.addEventListener(type, event => { if (link === mine) run(event.detail); });
   on('wait', () => door('wait', .55, cancel));
-  on('live', () => {
+  on('live', room => {
     attempt = 0;
-    remember(host, {});
+    remember(host, room ? { room } : {});
     $('door').hidden = true;
     $('stage').hidden = false;
     video.srcObject = mine.stream;
@@ -67,7 +70,7 @@ function connect(host, secret) {
     if (matchMedia('(pointer: fine)').matches) keys.focus({ preventScroll: true });
     notice();
   });
-  on('state', next => { state = next; if (next.name) remember(host, { name: String(next.name).slice(0, 40) }); if (!mine.lost) notice(); });
+  on('state', next => { state = next; if (next.name) remember(host, { name: String(next.name).slice(0, 40), relays: Array.isArray(next.relays) ? next.relays.map(String) : [] }); if (!mine.lost) notice(); });
   on('lost', () => notice(words.lost));
   on('closed', reason => {
     if (reason === 'left') return list();
@@ -218,6 +221,9 @@ setInterval(async () => {
 }, 2000);
 
 if (query.has('measure')) import('./measure.js').then(m => { window.measure = (n, gap) => m.measure(link, video, n, gap); window.hear = () => m.hear(link); window.link = () => link; });
+
+// Tells the device at once that this page has gone.
+addEventListener('pagehide', () => link?.close('left'));
 
 function route() {
   const [host, secret] = location.hash.slice(1).split('.');

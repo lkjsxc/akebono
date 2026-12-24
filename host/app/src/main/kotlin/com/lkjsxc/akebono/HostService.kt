@@ -49,10 +49,12 @@ data class HostState(
 )
 
 /** Stays reachable, holds the screen consent, and runs the sessions. All on the main thread. */
-class HostService : Service(), HubClient.Listener, Session.Host {
+class HostService : Service(), Relays.Listener, Session.Host {
     companion object {
         private const val NOTE = 1
         private const val ASK = 2
+        /** Viewers at once, and as many again that have not proved themselves yet. */
+        private const val MOST = 8
         const val SHARE = "share"
         const val ANSWER = "answer"
         const val REVOKE = "revoke"
@@ -79,7 +81,12 @@ class HostService : Service(), HubClient.Listener, Session.Host {
     private val main = Handler(Looper.getMainLooper())
     private val sessions = linkedMapOf<String, Session>()
     private lateinit var viewers: Viewers
-    private lateinit var hub: HubClient
+    private lateinit var relays: Relays
+    /** Where this device listens, by topic: for each viewer, and for whoever holds the link. */
+    private var rooms = mapOf<String, Pair<Room, String?>>()
+    private val outbox = linkedMapOf<Session, MutableList<JSONObject>>()
+    /** Sessions that are over. A relay, or anyone who listens there, can repeat their greeting. */
+    private val over = ArrayDeque<String>()
     internal lateinit var egl: EglBase
         private set
     private lateinit var helper: SurfaceTextureHelper
@@ -131,8 +138,10 @@ class HostService : Service(), HubClient.Listener, Session.Host {
             }
         }
         audio = factory.createAudioTrack("sound", factory.createAudioSource(plain))
-        hub = HubClient(main, this).also { it.open() }
-        Pairing.onChange = { main.post { hub.admit() } }
+        relays = Relays(main, this)
+        listen()
+        relays.fill()
+        Pairing.onChange = { main.post(listen) }
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network, main)
         getSystemService(DisplayManager::class.java).registerDisplayListener(turned, main)
         ControlService.onChange = { main.post(::refresh) }
@@ -158,7 +167,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
     }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = hub.hurry()
+        override fun onAvailable(network: Network) = relays.hurry()
     }
     private val turned = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -172,8 +181,8 @@ class HostService : Service(), HubClient.Listener, Session.Host {
             ANSWER -> answer(intent.getBooleanExtra("allow", false))
             REVOKE -> intent.getStringExtra("key")?.let { key ->
                 viewers.remove(key)
-                hub.admit()
-                sessions.values.filter { it.viewerKey == key }.forEach(::end)
+                sessions.values.filter { it.viewerKey == key }.forEach { it.refuse("unpaired") }
+                listen()
             }
             MOONLIGHT -> {
                 val on = intent.getBooleanExtra("on", false)
@@ -220,31 +229,70 @@ class HostService : Service(), HubClient.Listener, Session.Host {
     }
 
     override fun onReachable(reachable: Boolean) {
-        // Without the server these can no longer finish, and it cannot say that they left.
-        if (!reachable) sessions.values.filter { !it.live }.forEach(::end)
         state = state.copy(reachable = reachable)
         refresh()
     }
 
-    override fun admission(message: JSONObject): JSONObject =
-        message.put("keys", JSONArray(viewers.all().map { it.key })).put("open", Pairing.left(System.currentTimeMillis()))
+    private val listen = Runnable { listen() }
 
-    override fun onMessage(message: JSONObject) {
-        val peer = message.optString("peer")
-        when (message.getString("t")) {
-            // Never in place of a session already there: that one could then no longer be ended.
-            "viewer" -> if (peer !in sessions) sessions[peer] = Session(peer, this)
-            "ice" -> sessions[peer]?.let { s -> runCatching { s.relay(message.getJSONArray("ice")) }.onFailure { end(s) } }
-            "msg" -> sessions[peer]?.let { s -> runCatching { s.receive(message.getJSONObject("body")) }.onFailure { end(s) } }
-            // The picture does not depend on the server once it is live.
-            "viewer-gone" -> sessions[peer]?.let { if (!it.live) end(it) }
-        }
+    /** Follows the paired viewers, the link that is out, and links used by sessions that still need them. */
+    private fun listen() {
+        main.removeCallbacks(listen)
+        val now = System.currentTimeMillis()
+        val all = viewers.all().map { Room(Protocol.unb64(it.room)) to it.key } +
+            sessions.values.map { it.room to it.owner } + listOfNotNull(Pairing.room(now)?.let { it to null })
+        rooms = all.associateBy { it.first.topic }
+        relays.listen(rooms.keys.sorted())
+        Pairing.left(now).let { if (it > 0) main.postDelayed(listen, it + 100) }
+    }
+
+    override fun onSealed(topic: String, content: String) {
+        val (room, owner) = rooms[topic] ?: return
+        val said = room.unseal(topic, content) ?: return
+        val session = sessions[said.peer] ?: arrive(said, room, owner) ?: return
+        if (session.room.topic != topic) return
+        for (body in said.bodies) if (sessions[session.peer] === session) runCatching { session.receive(body) }.onFailure { end(session) }
+    }
+
+    private fun arrive(said: Room.Said, room: Room, owner: String?): Session? {
+        if (said.peer in over || said.bodies.firstOrNull()?.optString("k") != "hello") return null
+        if (owner == null && Pairing.left(System.currentTimeMillis()) == 0L) return null
+        // Whoever has not proved anything yet makes room for the next.
+        val waiting = sessions.values.filter { !it.live && question?.first !== it }
+        if (waiting.size >= MOST) end(waiting.first())
+        return Session(said.peer, room, owner, this).also { sessions[said.peer] = it; expire(it) }
+    }
+
+    private fun expire(session: Session) {
+        main.postDelayed({ if (sessions[session.peer] === session && !session.live) if (question?.first === session) expire(session) else end(session) }, 45_000)
     }
 
     override fun post(action: () -> Unit) { main.post(action) }
-    override fun send(peer: String, body: JSONObject) = hub.send(JSONObject().put("t", "msg").put("peer", peer).put("body", body))
-    override fun vouch(session: Session) = hub.send(JSONObject().put("t", "accept").put("peer", session.peer))
-    override fun isPaired(key: String) = viewers.knows(key)
+
+    override fun send(session: Session, body: JSONObject) {
+        val box = outbox.getOrPut(session) { mutableListOf<JSONObject>().also { main.postDelayed({ flush(session) }, if (body.optString("k") == "ice") 60 else 0) } }
+        box += body
+    }
+
+    /** Addresses are found in bursts; one message carries a burst. */
+    private fun flush(session: Session) {
+        val bodies = outbox.remove(session) ?: return
+        val topic = session.room.topicOf(session.peer)
+        relays.publish(topic, session.room.seal(topic, session.peer, bodies))
+    }
+
+    override fun vouch(session: Session) {
+        val live = sessions.values.filter { it.live }
+        // A page that was closed or reloaded can seem live for a while. It never keeps the same browser out.
+        if (live.size >= MOST) end(live.firstOrNull { it.viewerKey == session.viewerKey } ?: return session.refuse("busy"))
+        OwnRelay(this).servers { ours, theirs -> main.post { if (sessions[session.peer] === session) runCatching { session.servers(ours, theirs) }.onFailure { end(session) } } }
+    }
+    override fun isPaired(key: String) = viewers.find(key) != null
+
+    override fun pair(session: Session, room: Room) {
+        viewers.put(Viewer(session.viewerKey, session.name, System.currentTimeMillis(), Protocol.b64(room.secret)))
+        listen()
+    }
 
     override fun askToPair(session: Session, name: String, answer: (Boolean) -> Unit) {
         question?.second?.invoke(false)
@@ -270,19 +318,21 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         question = null
         state = state.copy(asking = null)
         getSystemService(NotificationManager::class.java).cancel(ASK)
-        if (allow) { viewers.put(Viewer(session.viewerKey, session.name, System.currentTimeMillis())); hub.admit() }
         reply(allow)
     }
 
     override fun onLive(session: Session) {
-        if (sessions[session.peer] !== session || !viewers.knows(session.viewerKey)) return end(session)
-        viewers.put(Viewer(session.viewerKey, session.name, System.currentTimeMillis()))
+        val viewer = viewers.find(session.viewerKey)
+        if (sessions[session.peer] !== session || viewer == null) return end(session)
+        viewers.put(viewer.copy(name = session.name, lastSeen = System.currentTimeMillis()))
         if (projection == null) {
             val share = PendingIntent.getActivity(this, 3, Intent(this, ShareActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             alert(getString(R.string.share_title, session.name), getString(R.string.share_text), share)
         }
         refresh()
         screen?.repeatFrame()
+        // Beside another viewer the new encoder may start just after that frame.
+        main.postDelayed({ screen?.repeatFrame() }, 300)
     }
 
     override fun onInput(session: Session, message: JSONObject) {
@@ -293,13 +343,16 @@ class HostService : Service(), HubClient.Listener, Session.Host {
     override fun end(session: Session) {
         session.end()
         if (sessions[session.peer] !== session) return
+        flush(session)
         sessions.remove(session.peer)
+        over.addLast(session.peer)
+        if (over.size > 256) over.removeFirst()
         keepSpeed(session)
         ControlService.instance?.forget(session)
         if (question?.first === session) { question = null; state = state.copy(asking = null) }
         // Not from inside one of the connection's own callbacks.
         main.post { session.close() }
-        hub.send(JSONObject().put("t", "close").put("peer", session.peer))
+        listen()
         refresh()
     }
 
@@ -332,7 +385,7 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         val size = screen?.size
         val message = JSONObject().put("k", "state").put("sharing", projection != null)
             .put("control", ControlService.instance != null).put("typing", android.os.Build.VERSION.SDK_INT >= 33)
-            .put("own", MainActivity.shown).put("name", deviceName)
+            .put("own", MainActivity.shown).put("name", deviceName).put("relays", JSONArray(Relays.KNOWN))
             .put("w", size?.x ?: 0).put("h", size?.y ?: 0)
         sessions.values.filter { it.live }.forEach { it.tell(message) }
     }
@@ -365,7 +418,8 @@ class HostService : Service(), HubClient.Listener, Session.Host {
         Pairing.onChange = null
         current = null
         ControlService.instance?.showFrame(false)
-        hub.close()
+        main.removeCallbacks(listen)
+        relays.close()
         // Before the graphics context it draws with goes.
         moonlight?.close()
         moonlight = null

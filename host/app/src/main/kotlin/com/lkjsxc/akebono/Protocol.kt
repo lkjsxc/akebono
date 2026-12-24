@@ -11,11 +11,12 @@ object Protocol {
     fun unb64(text: String): ByteArray = Base64.getUrlDecoder().decode(text)
     fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
 
-    fun hostProof(nonce: String) = "akebono-host-v1\n$nonce"
     fun challenge(viewerNonce: String, hostNonce: String, viewerKey: String) =
         "akebono-challenge-v1\n$viewerNonce\n$hostNonce\n$viewerKey"
     fun offer(hostNonce: String, viewerNonce: String, hostId: String, sdp: String) =
         "akebono-offer-v1\n$hostNonce\n$viewerNonce\n$hostId\n${b64(sha256(sdp.toByteArray()))}"
+    fun servers(viewerNonce: String, hostNonce: String, viewerKey: String, ice: String) =
+        "akebono-servers-v1\n$viewerNonce\n$hostNonce\n$viewerKey\n${b64(sha256(ice.toByteArray()))}"
     fun answer(viewerNonce: String, hostNonce: String, viewerKey: String, sdp: String) =
         "akebono-answer-v1\n$viewerNonce\n$hostNonce\n$viewerKey\n${b64(sha256(sdp.toByteArray()))}"
 

@@ -2,7 +2,9 @@
 import { execFileSync } from 'node:child_process';
 import { launch } from './browser.mjs';
 const [address, profile, outName, only = ''] = process.argv.slice(2);
-export const out = outName, url = address.replace('/#', '/?measure#');
+// The page as these tools use it, with its measuring parts.
+export const measuring = link => link.replace(/\/(\?|#)/, (_, c) => c === '?' ? '/?measure&' : '/?measure#');
+export const out = outName, url = measuring(address);
 export const run = (file, args, timeout = 10000) => execFileSync(file, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout });
 export const adb = (...args) => run('adb', args);
 export const sleep = ms => new Promise(r => setTimeout(r, ms));

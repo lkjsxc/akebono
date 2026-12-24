@@ -3,5 +3,5 @@ build/
 local.properties
 *.apk
 *.jks
-/server/akebono
+/relay/relay
 /reports/

@@ -1,4 +1,5 @@
 // The connection to one host: proves both keys, then opens WebRTC. No interface here.
+import { hear, openRoom, roomOf, say as tell } from './relays.js';
 const text = new TextEncoder();
 export const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -64,49 +65,63 @@ export class Link extends EventTarget {
   say(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
 
   async start() {
-    const me = await identity();
-    const nonce = b64(crypto.getRandomValues(new Uint8Array(16)));
-    const ws = this.ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws`);
-    const send = body => ws.send(JSON.stringify({ t: 'msg', body }));
-    let hostKey, hostNonce, work = Promise.resolve();
-    ws.onclose = () => { if (!this.live) this.close(this.reason ?? 'offline'); };
-    ws.onmessage = event => { work = work.then(() => this.done || handle(JSON.parse(event.data))).catch(() => this.close('failed')); };
-
+    const me = await identity(), nonce = b64(crypto.getRandomValues(new Uint8Array(16)));
+    const known = (await hosts.all()).find(host => host.id === this.host);
+    // A link's own room, and the one kept from an earlier pairing. A used link's room is empty, and so is a removed viewer's.
+    const lanes = [];
+    const lane = async (room, kept) => { const box = await openRoom(room), peer = b64(crypto.getRandomValues(new Uint8Array(12))); lanes.push({ ...box, peer, kept, to: await box.topic('host'), from: await box.topic(peer) }); };
+    if (this.secret) await lane(await roomOf(unb64(this.secret)), b64(await roomOf(unb64(this.secret), me.key)));
+    if (known?.room) await lane(unb64(known.room));
+    if (!lanes.length) return this.close('unpaired');
+    if (this.done) return;
+    let mine, hostKey, hostNonce, work = Promise.resolve(), waiting = [];
+    const say = async (lane, bodies) => { const { to, peer, seal } = lane; await tell(to, await seal(to, { p: peer, b: bodies })); };
+    // Addresses are found in bursts; one message carries a burst.
+    const send = this.post = body => { if (waiting.push(body) === 1) setTimeout(() => say(mine, waiting.splice(0)).catch(() => {}), body.k === 'ice' ? 60 : 0); };
+    this.leave = hear(lanes.map(lane => lane.from), (topic, sealed) => {
+      const lane = lanes.find(lane => lane.from === topic);
+      work = work.then(async () => {
+        if (this.done || (mine && mine !== lane)) return;
+        let bodies;
+        try { bodies = (await lane.unseal(topic, sealed)).b; } catch { return; } // Not from the device.
+        for (const body of bodies) if (!this.done) await handle(body, lane);
+      }).catch(() => this.close('failed'));
+    }, known?.relays);
+    this.reached = () => mine;
     const signed = async (label, ...parts) => b64(await crypto.subtle.sign(signing, me.pair.privateKey, text.encode([label, ...parts].join('\n'))));
     const proven = (sig, label, ...parts) => crypto.subtle.verify(signing, hostKey, unb64(sig), text.encode([label, ...parts].join('\n')));
     const digest = async sdp => b64(await sha256(text.encode(sdp)));
 
-    const handle = async message => {
-      if (message.t === 'nonce') return ws.send(JSON.stringify({ t: 'viewer', host: this.host, key: me.key, sig: await signed('akebono-viewer-v1', message.nonce, this.host) }));
-      if (['offline', 'busy', 'unpaired', 'host-gone'].includes(message.t)) {
-        this.reason = message.t === 'host-gone' ? 'offline' : message.t === 'unpaired' && this.secret ? 'expired' : message.t;
-        return this.live || this.close(this.reason);
-      }
-      if (message.t === 'ready') return send({ k: 'hello', key: me.key, nonce });
-      // The host knows us, so the server lends the relay. Only from here on are addresses looked up and sent.
-      if (message.t === 'ice') {
-        this.pc.setConfiguration({ ...this.pc.getConfiguration(), iceServers: message.ice });
-        return this.pc.setLocalDescription(this.offered);
-      }
-      const body = message.body;
+    const handle = async (body, lane) => {
       if (body.k === 'challenge') {
+        if (mine) return; // Our greeting was repeated, and so was the reply.
         const spki = unb64(body.key);
-        // The address is the hash of the key, so the server cannot substitute its own.
+        // The address is the hash of the key, so nobody on the way can substitute their own.
         if (await hostId(spki) !== this.host) return this.close('proof');
         hostKey = await crypto.subtle.importKey('spki', spki, ec, false, ['verify']);
         hostNonce = body.nonce;
         if (!await proven(body.sig, 'akebono-challenge-v1', nonce, hostNonce, me.key)) return this.close('proof');
+        mine = lane;
+        this.kept = lane.kept;
         const sdp = await this.offer(send);
         const offer = { k: 'offer', sdp, name: deviceName(), sig: await signed('akebono-offer-v1', hostNonce, nonce, this.host, await digest(sdp)) };
-        if (this.secret) {
+        if (lane.kept) {
           const mac = await crypto.subtle.importKey('raw', unb64(this.secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
           offer.pair = b64(await crypto.subtle.sign('HMAC', mac, text.encode(`akebono-pair-v1\n${hostNonce}\n${me.key}`)));
         }
         send(offer);
-      } else if (body.k === 'wait') this.say('wait');
-      else if (body.k === 'refused') this.close(body.why);
-      else if (body.k === 'answer') {
-        if (!hostKey || !await proven(body.sig, 'akebono-answer-v1', nonce, hostNonce, me.key, await digest(body.sdp))) return this.close('proof');
+        this.within(15000);
+      } else if (body.k === 'refused') this.close(body.why);
+      else if (!mine) return;
+      else if (body.k === 'wait') { this.within(330000); if (!this.answered) this.say('wait'); }
+      // The host knows us and lends its relay, if it has one. Only from here on are addresses looked up and sent.
+      else if (body.k === 'servers') {
+        if (!await proven(body.sig, 'akebono-servers-v1', nonce, hostNonce, me.key, await digest(body.ice))) return this.close('proof');
+        this.pc.setConfiguration({ ...this.pc.getConfiguration(), iceServers: JSON.parse(body.ice) });
+        await this.pc.setLocalDescription(this.offered);
+          } else if (body.k === 'answer') {
+        if (!await proven(body.sig, 'akebono-answer-v1', nonce, hostNonce, me.key, await digest(body.sdp))) return this.close('proof');
+        clearTimeout(this.timer);
         await this.pc.setRemoteDescription({ type: 'answer', sdp: body.sdp });
         this.answered = true;
         for (const c of this.early.splice(0)) await this.pc.addIceCandidate(c);
@@ -114,7 +129,17 @@ export class Link extends EventTarget {
         if (this.answered) await this.pc.addIceCandidate(body.c); else this.early.push(body.c);
       }
     };
+
+    // Said again until it is heard: a relay may still be connecting, and keeps nothing for later.
+    this.within(12000, this.secret && !known?.room ? 'expired' : 'offline');
+    for (let i = 0; i < 5 && !mine && !this.done; i++) {
+      for (const lane of lanes) await say(lane, [{ k: 'hello', key: me.key, nonce }]);
+      await new Promise(resolve => setTimeout(resolve, 2500));
+    }
   }
+
+  /** Gives up unless the host gets further in time. */
+  within(ms, reason = 'offline') { clearTimeout(this.timer); if (!this.done) this.timer = setTimeout(() => this.close(reason), ms); }
 
   async offer(send) {
     this.early = [];
@@ -145,7 +170,7 @@ export class Link extends EventTarget {
     return this.offered.sdp;
   }
 
-  up() { this.live = true; this.say('live'); }
+  up() { this.live = true; this.say('live', this.kept); }
 
   // Chromium finds its connection again when the network returns. Firefox may receive again but stay disconnected and answer
   // nothing, so that its picture stands still for good: then a new connection takes its place.
@@ -203,7 +228,9 @@ export class Link extends EventTarget {
   close(reason) {
     if (this.done) return;
     this.done = true;
-    this.ws?.close();
+    clearTimeout(this.timer);
+    if (!this.live && this.reached?.()) this.post({ k: 'bye' });
+    this.leave?.();
     this.pc?.close();
     this.say('closed', reason);
   }

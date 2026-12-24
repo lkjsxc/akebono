@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Link } from '../server/web/link.js';
+globalThis.location = { search: '' };
+const { Link } = await import('../web/link.js');
 
 test('only presses and releases take a second path, preserving reliable action order', async () => {
   const act = [], move = [];

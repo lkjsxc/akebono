@@ -51,6 +51,16 @@
     <string name="speed_direct">直接接続、往復 %1$.0f ミリ秒</string>
     <string name="speed_relayed">中継サーバー経由、往復 %1$.0f ミリ秒</string>
     <string name="speed_copy">測定結果をすべてコピー</string>
+    <string name="relay">中継</string>
+    <string name="relay_none">なし。この端末と直接つながります。多くのネットワークの間で使えますが、つながらない組み合わせもあり、モバイル回線どうしでは特に起こりやすくなります。ご自分の中継を用意すると、暗号化された映像がそこを通ります。</string>
+    <string name="relay_set">直接つながらないときに使います: %1$s</string>
+    <string name="relay_add">中継を設定する</string>
+    <string name="relay_change">中継を変更する</string>
+    <string name="relay_text">TURNサーバーのアドレスと共有シークレット、または Cloudflare の TURN キーのIDとAPIトークンを入力してください。</string>
+    <string name="relay_address">turn:example.org:3478 またはキーのID</string>
+    <string name="relay_secret">シークレットまたはAPIトークン</string>
+    <string name="relay_wrong">TURNのアドレスでもキーのIDでもありません。</string>
+    <string name="relay_save">保存</string>
     <string name="moonlight_off">同じネットワークの Moonlight アプリから接続できるようにします。</string>
     <string name="moonlight_on">Moonlight でこの端末を選び、表示された PIN をここに入力します。映像は暗号化されないため、信頼できるネットワークでだけ使ってください。</string>
     <string name="moonlight_failed">Moonlight を開始できませんでした。ほかのアプリが同じポートを使っている可能性があります。</string>

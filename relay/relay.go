@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
 	"errors"
@@ -20,8 +19,8 @@ import (
 const (
 	realm         = "akebono"
 	credentialTTL = 12 * time.Hour // For a new allocation; a running one outlives it.
-	// A device allocates once for each of its networks.
-	maxAllocationsPerUser = 4
+	// A device allocates once for each of its networks, over UDP and over TCP.
+	maxAllocationsPerUser = 8
 	// Bytes a second, in one direction, for one end of one session. The picture is limited to 1.5 MB/s.
 	relayRate  = 3e6
 	relayBurst = 1 << 20
@@ -38,6 +37,8 @@ type relayConfig struct {
 	TCP, UDP string
 	// Bytes a second for all sessions together.
 	Rate float64
+	// Shared with the app, which makes credentials from it as this does (what coturn calls use-auth-secret).
+	Secret []byte
 }
 
 type relay struct {
@@ -50,10 +51,7 @@ type relay struct {
 // startRelay runs TURN. Both peers allocate here, so a client may reach only
 // what other clients have allocated. It is therefore not an open proxy.
 func startRelay(c relayConfig) (*relay, error) {
-	r := &relay{secret: make([]byte, 32), now: time.Now}
-	if _, err := rand.Read(r.secret); err != nil {
-		return nil, err
-	}
+	r := &relay{secret: c.Secret, now: time.Now}
 	inside := &enclosure{ports: map[int]bool{}, users: map[string]*user{}, all: newBucket(c.Rate, c.Rate/2)}
 	r.inside = inside
 	// Peers also try each other's own addresses here. Refusing those makes a

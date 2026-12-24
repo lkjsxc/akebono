@@ -10,9 +10,10 @@ android {
         targetSdk = 36
         versionCode = 3
         versionName = "0.3"
-        buildConfigField("String", "SERVER", "\"${providers.gradleProperty("akebono.server").getOrElse("https://akebono.lkjsxc.com")}\"")
-        // For a server that asks for one. It lets a device use that server; it opens no device.
-        buildConfigField("String", "JOIN", "\"${providers.environmentVariable("AKEBONO_JOIN").getOrElse("")}\"")
+        // The viewer page, and where it and this app find each other: the same list as in web/relays.js.
+        buildConfigField("String", "PAGE", "\"${providers.gradleProperty("akebono.page").getOrElse("https://lkjsxc.github.io/akebono/")}\"")
+        buildConfigField("String", "RELAYS", "\"${providers.gradleProperty("akebono.relays").getOrElse(
+            "wss://nos.lol,wss://relay.primal.net,wss://yabu.me,wss://nostr.mom,wss://offchain.pub,wss://relay-jp.nostr.wirednet.jp")}\"")
         ndk { abiFilters += providers.gradleProperty("akebono.abi").getOrElse("arm64-v8a,x86_64").split(",") }
     }
     // The signing key lives outside the repository. Without it the release build is unsigned.

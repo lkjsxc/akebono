@@ -82,12 +82,15 @@ class ControlService : AccessibilityService() {
         }
     }
 
+    /** Whoever touched last. */
+    private var toucher: Any? = null
+
     /** On the main thread, as is [forget], so nothing from a viewer is still on its way here once it is forgotten. */
     fun input(from: Any, m: JSONObject) {
         // akebono's own screens decide who may connect. A viewer may leave them, but not press or type there.
         if (MainActivity.shown && m.optString("k") != "go") return
         when (m.optString("k")) {
-            "d", "m", "u" -> touches.add(m.getString("k"), m.optInt("i"), m.optDouble("x"), m.optDouble("y"))
+            "d", "m", "u" -> { toucher = from; touches.add(m.getString("k"), m.optInt("i"), m.optDouble("x"), m.optDouble("y")) }
             "x" -> touches.releaseAll()
             "go" -> when (m.optString("to")) {
                 "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
@@ -105,7 +108,7 @@ class ControlService : AccessibilityService() {
 
     fun forget(from: Any) {
         typing.removeCallbacksAndMessages(from)
-        touches.drop()
+        if (toucher === from) { toucher = null; touches.drop() } // Not what another viewer is holding.
     }
 
     /** For akebono's own screens: ends a press that began before they appeared. */

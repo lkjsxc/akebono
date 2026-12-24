@@ -1,4 +1,4 @@
-module akebono/server
+module akebono/relay
 
 go 1.27
 

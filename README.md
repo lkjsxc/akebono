@@ -4,7 +4,7 @@ See and control your Android device from a browser, on any network. The Android 
 
 [Watch it](https://youtu.be/kSbgBnJQ3js): a browser in Canada controls an emulator in Japan (42 seconds, no sound).
 
-**Status: early.** Pairing, picture, sound, touch and typing run end to end on an Android 17 emulator. Nothing has been tried on a phone yet, so
+**Status: early, and this branch is new.** Pairing, picture, sound, touch and typing run end to end on an Android 17 emulator. Nothing has been tried on a phone yet, so
 its hardware encoder, battery use and heat are unknown.
 
 From a touch in the browser to the changed picture there, 60 touches each, with the browser in a GitHub data centre overseas and the emulator
@@ -21,25 +21,37 @@ From a touch in the browser to the changed picture there, 60 touches each, with 
 One run each, on machines that differ, so this does not rank the browsers. WebKit is Safari's engine; Safari itself has not been tried, and WebKit on
 Linux did not connect through the relay over TLS.
 
-There is no ready-made download: you build the app and run the server yourself. The shortest way:
+The numbers above were measured with version 0.3, which used a server of ours. This version has none.
+
+## How it connects
+
+There is no akebono server. The viewer is a plain web page, and the app and the page find each other through public [Nostr](https://nostr.com)
+relays, which pass on a few short sealed messages. Then the two connect directly, and picture, sound and input go straight between them.
+
+A direct connection forms between many networks but not between all; two mobile networks are the hardest. For those cases you can set up your own
+relay in the app, under "Relay". It is used only when nothing else works, and carries only ciphertext. Either
+
+- the ID and API token of a [Cloudflare TURN key](https://developers.cloudflare.com/realtime/turn/) (free for the first 1,000 GB a month when this
+  was written; this path has not been tried yet), or
+- the address and shared secret of a TURN server on a machine with a public address: [coturn](https://github.com/coturn/coturn) with
+  `use-auth-secret`, or the small one in `relay/`: `cd relay && go build && AKEBONO_RELAY_SECRET_FILE=secret.txt ./relay`, port 3478 over UDP and TCP.
 
 ## Try it at home
 
-You need a computer with Go 1.27, JDK 21, Gradle 9.9 and the Android SDK (`ANDROID_HOME` set, licences accepted), and a device with Android 11
-or newer, USB debugging on, in the same Wi-Fi as the computer and connected to it by USB.
+There is no download yet. You need a computer with Node.js 22, JDK 21, Gradle 9.9 and the Android SDK (`ANDROID_HOME` set, licences accepted), and a
+device with Android 11 or newer and USB debugging on, connected by USB.
 
 ```sh
 git clone https://github.com/lkjsxc/akebono && cd akebono
-(cd server && go run .) &                                                                    # the viewer page
-(cd host && gradle :app:installDebug -Pakebono.server=http://localhost:8080)                 # the app
-adb reverse tcp:8080 tcp:8080                                                                # the app finds the page through the cable
+node tools/relay.mjs 8080 &                                                     # the viewer page, on this computer only
+(cd host && gradle :app:installDebug -Pakebono.page=http://localhost:8080/)     # the app
 ```
 
 1. On the device open akebono: "Turn on", then "Share the screen". For touch and typing, press "Open settings" and switch akebono on.
 2. Press "Pair a viewer", then "Send link", and open the link **on that computer**. Press "Allow" on the device.
 
-These lines were followed as written on a fresh emulator, not yet with a phone. The picture goes over your Wi-Fi, not the cable. A browser on another computer, or away from home, needs
-the server under a public `https://` address, because browsers allow the keys akebono uses only there or on `localhost`: see [Build](#build).
+To use other computers, put `web/` on any static host with `https://` (`.github/workflows/pages.yml` does so on GitHub Pages) and build the app with
+its address, ending in `/`. Browsers allow the keys akebono uses only there or on `localhost`.
 
 ## What Android asks
 
@@ -55,22 +67,28 @@ until you allow it on the device. See [docs/moonlight.md](docs/moonlight.md).
 
 This section is about viewers in a browser.
 
-Only paired viewers can reach the device through the server, and others only while a pairing link is out. Host and viewer hold private keys that cannot be exported, and sign every connection. Media and input are encrypted end to end
-(DTLS-SRTP); the relay carries only ciphertext. While someone is connected the device shows a notification and, with touch enabled, a red frame.
+Only paired viewers can connect, and others only while a pairing link is out, for five minutes, once, and after you press Allow. Device and viewer hold
+private keys that cannot be exported, and sign every connection. Media and input are encrypted end to end (DTLS-SRTP). While someone is
+connected the device shows a notification and, with touch enabled, a red frame.
 
 While akebono's own screens are open on the device, viewers cannot touch or type, so none of them can let another one in. Removing a viewer
 ends its session at once.
 
-Two things to know: the server delivers the viewer page, so you must trust whoever runs it not to alter that page; and the STUN
-servers (`AKEBONO_STUN`, by default Cloudflare's and Google's) see both ends' IP addresses, never the content.
+What others can see or do:
+
+- Whoever hosts the viewer page could alter it. On GitHub Pages that is GitHub and whoever can write to the repository. Pages of one account
+  share an address, so another project's page there could use this one's keys.
+- The Nostr relays see both ends' IP addresses, when they meet, and sealed messages. They cannot read them, and nothing is believed because a relay says
+  so. They are run by volunteers and can fail or refuse; the app keeps three of six connected.
+- The STUN servers (Cloudflare's and Google's) see both ends' IP addresses, never the content.
+- The pairing link also seals the later meetings of that viewer. Someone who has kept a copy could read the addresses exchanged then, but not connect,
+  see or control anything.
 
 ## Build
 
-- Server: `cd server && go test ./... && go build`. Settings are the `AKEBONO_*` variables in `server/main.go`. Its limits are per device,
-  viewer and relay credential, not per address, so that it can stand behind a proxy that hides addresses (`server/limit.go`). Set `AKEBONO_JOIN_FILE` to a file with a secret code
-  unless any device may use your server: without it a stranger can fill the relay.
-- Host app: `cd host && gradle :app:assembleDebug`. Point it at your server with `-Pakebono.server=https://example.org`, and
-  put the server's join code in the environment variable `AKEBONO_JOIN`. Anyone who has that APK can use your server, so share it privately.
-  For `:app:assembleRelease`, name your key (alias `akebono`) in `AKEBONO_KEYSTORE` and its password in `AKEBONO_KEYSTORE_PASSWORD`.
+- Viewer page: `web/`, no build step. `node --test tools/*.test.mjs`.
+- App: `cd host && gradle :app:testDebugUnitTest :app:assembleDebug`. `-Pakebono.page=` sets the page and `-Pakebono.relays=` the Nostr relays, which must be among
+  those in `web/relays.js`. For `:app:assembleRelease`, name your key (alias `akebono`) in `AKEBONO_KEYSTORE` and its password in `AKEBONO_KEYSTORE_PASSWORD`.
+- Optional relay: `cd relay && go test ./... && go build`. Settings are the `AKEBONO_*` variables in `relay/main.go`.
 
 Apache-2.0. See `LICENSE` and `NOTICE`.

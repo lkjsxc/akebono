@@ -3,7 +3,7 @@
 # press --where LABEL: prints the button's middle as parts of the screen. press --revoke: removes every viewer without opening akebono.
 to="am broadcast -n com.lkjsxc.akebono/.PressReceiver"
 if [ "$1" = --link ]; then
-  timeout 8 adb shell "$to --ez link true" < /dev/null | grep -oP 'data="\K[^"]+' | sed 's/10\.0\.2\.2/127.0.0.1/'
+  timeout 8 adb shell "$to --ez link true" < /dev/null | grep -oP 'data="\K[^"]+' | sed 's/10\.0\.2\.2/127.0.0.1/g'
 elif [ "$1" = --where ]; then
   timeout 8 adb shell "$to --ez where true --es label '$2'" < /dev/null | grep -oP 'data="\K[0-9. ]+'
 elif [ "$1" = --revoke ]; then

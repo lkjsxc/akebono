@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"net"
 	"slices"
@@ -9,10 +8,8 @@ import (
 	"time"
 )
 
-// The front proxy hides client addresses, so no limit here can be per address.
-// They are per host, per viewer and per relay credential instead, and whoever
-// has not proved anything yet makes room for the next. What keeps strangers from filling the
-// rest is that hosts name their viewers, and that a server can ask hosts for a join code.
+// A front proxy may hide client addresses, so no limit here is per address. They are per credential and
+// for all together, and a connection that relays nothing makes room for the next.
 
 // bucket allows rate units a second and burst at once.
 type bucket struct {
@@ -40,37 +37,6 @@ func (b *bucket) take(n int) bool {
 	}
 	b.used += float64(n)
 	return true
-}
-
-// wait takes n and pauses the caller until the bucket is no longer overdrawn.
-func (b *bucket) wait(ctx context.Context, n int) {
-	b.mu.Lock()
-	b.drain()
-	b.used += float64(n)
-	over := (b.used - b.burst) / b.rate
-	b.mu.Unlock()
-	if over <= 0 {
-		return
-	}
-	select {
-	case <-ctx.Done():
-	case <-time.After(time.Duration(over * float64(time.Second))):
-	}
-}
-
-// queue is a waiting room: when it is full, whoever has waited longest leaves.
-type queue []*client
-
-func (q *queue) add(c *client, most int) {
-	if len(*q) >= most {
-		(*q)[0].stop()
-		*q = slices.Delete(*q, 0, 1)
-	}
-	*q = append(*q, c)
-}
-
-func (q *queue) remove(c *client) {
-	*q = slices.DeleteFunc(*q, func(other *client) bool { return other == c })
 }
 
 // guard keeps the relay's listener alive when descriptors run out, which would

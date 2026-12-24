@@ -3,7 +3,7 @@ Copyright 2026 lkjsxc
 
 Originally created by lkjsxc (https://github.com/lkjsxc/akebono).
 
-This server also contains the following modules.
+The relay also contains the following modules.
 
 == github.com/coder/websocket v1.8.17
 

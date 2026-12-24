@@ -1,21 +1,23 @@
 # Working on akebono
 
 - `host/` Android app (Kotlin). `host/.../media/` is capture and sound; interface code does not reach into it.
-- `server/` Go: serves `server/web/`, introduces viewers to hosts, relays. It must never be able to read a session.
-- `server/web/` viewer, plain modules, no build step. `link.js` is the connection, `app.js` the interface, `words.js` all text (English, Japanese).
-- `Protocol.kt` and `link.js` build the same signed strings, and `Protocol.hostId`, `link.js` and `hub.go` the same host address. `link.js` and
-  `hub.go` share the viewer's proof to the server. Change them together.
+- `web/` viewer, plain modules, no build step, any static host. `relays.js` finds the device, `link.js` is the connection, `app.js` the interface,
+  `words.js` all text (English, Japanese).
+- `relay/` Go: an optional TURN relay that people can run themselves. It must never be able to read a session.
+- Both ends build the same strings: `Protocol.kt` and `link.js` what they sign, `Room.kt` and `relays.js` topics and seals, `OwnRelay.kt` and `relay.go`
+  relay passwords. Change them together; the unit tests on each side share vectors.
+- The list of Nostr relays is in `relays.js` and `build.gradle.kts`. Installed apps keep theirs: add at the end, remove late.
 - Never commit secrets, private addresses or host names. This repository is public.
 - Do not copy GPL code (Sunshine, Moonlight).
 
-Checks: `go vet ./... && go test ./...` in `server/`; `gradle :app:testDebugUnitTest :app:assembleDebug` in `host/`.
+Checks: `node --test tools/*.test.mjs`; `go vet ./... && go test ./...` in `relay/`; `gradle :app:testDebugUnitTest :app:assembleDebug` in `host/`.
 End to end on an emulator, through `tools/desktop` (needs `AKEBONO_BUILD_HOST`): source `tools/install.sh`, run `tools/serve.sh`, then
-`tools/try.mjs` (touch, typing, sound, turning) and `tools/life.mjs` (server restart, network loss, lock, removal, pairing), each about a minute.
-`tools/ice.mjs` shows why a connection does not form. The relay must be tested with `?path=relay`: that is the only path where both ends need it.
+`tools/try.mjs` (touch, typing, sound, turning) and `tools/life.mjs` (message relay restart, network loss, lock, removal, pairing), each about a minute.
+`tools/ice.mjs` shows why a connection does not form. The relay must be tested with `?path=relay`: that is the only path where both ends need it. Set it first: `PressReceiver` with `--es relay ADDRESS --es secret SECRET`.
 `BROWSER=firefox` or `webkit` runs any of these tools in that browser (`tools/browser.mjs`); each needs its own PROFILE folder and pairing. They are muted.
 Without `XDG_RUNTIME_DIR` Firefox finds no sound device and its sound check hangs. Playwright's WebKit on Linux needs GStreamer's "good" plugins.
-Behind a TLS proxy the relay sees every client as loopback; Firefox refuses a relay that says so (`server/limit.go`). A local test does not show such things:
-also try `?path=relay` against a deployed server.
+Those use a message relay of their own (`tools/relay.mjs`). With `RELAYS=public` for `install.sh` the public ones are used.
+Behind a TLS proxy the picture relay sees every client as loopback; Firefox refuses a relay that says so (`relay/limit.go`).
 Delay: open `DelayActivity` with adb, then `view.mjs URL PROFILE OUT measure 60`.
 Press akebono's own buttons with `tools/press`, Android's with `tools/tap`: its `uiautomator dump` suspends accessibility services for a moment,
 which changes akebono's screen and stops its touch input. Viewers cannot touch or type while `MainActivity` is in front: press Home first.

@@ -20,15 +20,18 @@ class ProtocolTest {
     @Test fun invitationWorksOnceAndExpires() {
         val secret = Protocol.unb64(Pairing.open(0))
         val proof = Protocol.b64(Protocol.pairProof(secret, "n", "viewer"))
-        assertFalse(Pairing.redeem(proof, "n", "someone else", 1))
-        assertFalse(Pairing.redeem(proof, "another nonce", "viewer", 1))
-        assertTrue(Pairing.redeem(proof, "n", "viewer", 1))
-        assertFalse(Pairing.redeem(proof, "n", "viewer", 1))
+        assertNull(Pairing.redeem(proof, "n", "someone else", 1))
+        assertNull(Pairing.redeem(proof, "another nonce", "viewer", 1))
+        assertEquals(Room.of(secret).topic, Pairing.room(1)!!.topic)
+        val kept = Pairing.redeem(proof, "n", "viewer", 1)!!
+        assertArrayEquals(Room.of(secret, "viewer").secret, kept.secret)
+        assertNull(Pairing.room(1))
+        assertNull(Pairing.redeem(proof, "n", "viewer", 1))
         val late = Protocol.unb64(Pairing.open(0))
-        assertFalse(Pairing.redeem(Protocol.b64(Protocol.pairProof(late, "n", "v")), "n", "v", Pairing.LIFETIME_MS + 1))
+        assertNull(Pairing.redeem(Protocol.b64(Protocol.pairProof(late, "n", "v")), "n", "v", Pairing.LIFETIME_MS + 1))
     }
 
-    @Test fun hostIdMatchesTheServer() {
+    @Test fun hostIdIsWhatTheViewerComputes() {
         // base32(sha256("akebono")) from an independent tool, first 26 characters.
         assertEquals(EXPECTED_ID, Protocol.hostId("akebono".toByteArray()))
     }
