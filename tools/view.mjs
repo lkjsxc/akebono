@@ -1,11 +1,11 @@
 // Drives the viewer: view.mjs URL PROFILE OUT [measure COUNT | tour]
 // Prints one JSON line. browser.mjs chooses the browser. RECORD names a folder for the page as JPEG frames,
-// 1920 by 1080, with frames.txt for ffmpeg's concat reader (Chromium only).
+// 1920 by 1080, with frames.txt for ffmpeg's concat reader; browsers other than Chromium write a WebM there themselves.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { launch } from './browser.mjs';
+import { engine, launch } from './browser.mjs';
 const [url, profile, out, mode, count = '60'] = process.argv.slice(2);
 const record = process.env.RECORD, viewport = record ? { width: 1920, height: 1080 } : { width: 1100, height: 860 };
-const context = await launch(profile, { viewport });
+const context = await launch(profile, { viewport, ...record && engine !== 'chromium' && { recordVideo: { dir: record, size: viewport } } });
 const page = context.pages()[0] ?? await context.newPage();
 const problems = [];
 page.on('pageerror', e => problems.push(String(e)));
@@ -26,6 +26,7 @@ async function startRecording() {
     addEventListener('pointerdown', () => dot.style.scale = .65, true);
     addEventListener('pointerup', () => dot.style.scale = 1, true);
   }));
+  if (engine !== 'chromium') return;
   const cdp = await context.newCDPSession(page);
   cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
     cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
@@ -85,7 +86,7 @@ try {
 }
 await page.screenshot({ path: `${out}.png` }).catch(() => {});
 frames.sort((a, b) => a[1] - b[1]); // They can arrive out of order.
-if (record) writeFileSync(`${record}/frames.txt`, frames.map(([name, at], i) => `file ${name}\nduration ${((frames[i + 1]?.[1] ?? at + 1) - at).toFixed(4)}\n`).join(''));
+if (frames.length) writeFileSync(`${record}/frames.txt`, frames.map(([name, at], i) => `file ${name}\nduration ${((frames[i + 1]?.[1] ?? at + 1) - at).toFixed(4)}\n`).join(''));
 console.log(JSON.stringify({ ...result, problems }));
 // Chromium can linger on a live connection; the result is already printed.
 await Promise.race([context.close(), new Promise(r => setTimeout(r, 5000))]);
