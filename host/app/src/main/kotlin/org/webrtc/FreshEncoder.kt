@@ -53,9 +53,9 @@ class FreshEncoder private constructor(
 
     companion object {
         /** [encoder] itself when this WebRTC keeps its list of pictures elsewhere. */
-        fun of(encoder: HardwareVideoEncoder, most: Int, again: () -> Unit): VideoEncoder = runCatching {
+        fun of(encoder: VideoEncoder, most: Int, again: () -> Unit): VideoEncoder = runCatching {
             val list = HardwareVideoEncoder::class.java.getDeclaredField("outputBuilders").apply { isAccessible = true }.get(encoder) as BlockingDeque<*>
-            FreshEncoder(encoder, list, most, again)
+            FreshEncoder(encoder as HardwareVideoEncoder, list, most, again)
         }.getOrDefault(encoder)
     }
 }

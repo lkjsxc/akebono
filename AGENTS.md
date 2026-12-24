@@ -24,3 +24,5 @@ which changes akebono's screen and stops its touch input. Viewers cannot touch o
 Games: `tools/game.mjs URL PROFILE OUT` shows a detailed moving scene (`GameActivity`) and reports delay, frames, size, bitrate and quality against the source.
 An emulator has no hardware encoder: `adb shell run-as com.lkjsxc.akebono touch files/soft` puts Android's software one in its place and treats the network as one
 at home. Run it with `-gpu host` and 8 cores, or its own load is what you measure; at full size the software encoder alone takes about 40 ms.
+Without a machine for the emulator: the `compare` workflow measures two versions in turns on one GitHub runner (`tools/compare.sh`). Its four cores also
+draw the emulator's graphics, so read only the difference between the two. Android's software encoder knows H.264 Baseline and Main, not High.
