@@ -63,6 +63,7 @@ function connect(host, secret) {
     $('stage').hidden = false;
     video.srcObject = mine.stream;
     video.play().catch(() => {});
+    unstick(mine);
     if (matchMedia('(pointer: fine)').matches) keys.focus({ preventScroll: true });
     notice();
   });
@@ -78,6 +79,15 @@ function connect(host, secret) {
     }
     if (reason in words) door(reason, .05, { action: reason === 'failed' ? words.again : words.all, run: reason === 'failed' ? () => connect(host, secret) : list });
   });
+}
+
+// WebKit on Linux never starts a video attached before its first frame, though it decodes it. Attached again, it starts. Attaching late everywhere
+// instead would lose the first frame in Chromium, and a still screen has no second one.
+async function unstick(mine) {
+  while (link === mine && !mine.done && !video.videoWidth) {
+    await new Promise(resolve => setTimeout(resolve, 700));
+    if (link === mine && !video.videoWidth && await mine.decoded()) { video.srcObject = new MediaStream(mine.stream.getTracks()); video.play().catch(() => {}); }
+  }
 }
 
 let remembering = Promise.resolve();
@@ -165,7 +175,8 @@ glass.addEventListener('wheel', event => {
 
 const special = { Enter: 66, Backspace: 67, Tab: 61, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Delete: 112, Home: 122, End: 123, PageUp: 92, PageDown: 93 };
 keys.addEventListener('keydown', event => {
-  if (event.isComposing) return;
+  // Safari sends the Enter that accepts composed text after the composition has ended, marked only by this code.
+  if (event.isComposing || event.keyCode === 229) return;
   const command = event.ctrlKey || event.metaKey;
   let code = special[event.key];
   // Paste is left to the browser: it brings this device's clipboard as text.

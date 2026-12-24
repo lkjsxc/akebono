@@ -47,7 +47,7 @@ async function compose(draft, text) {
 
 turn(0);
 fresh();
-adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.TryActivity');
+adb('shell', 'am', 'start', '--activity-clear-task', '-n', 'com.lkjsxc.akebono/.TryActivity'); // Each one left open would add its own tone.
 await visit(url);
 
 await check('picture', async () => { await live(); await sleep(1500); return [true, await page.textContent('#delay')]; });

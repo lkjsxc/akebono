@@ -183,6 +183,13 @@ export class Link extends EventTarget {
     }, 8);
   }
 
+  /** How many pictures have been decoded. */
+  async decoded() {
+    let n = 0;
+    (await this.pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video') n = s.framesDecoded ?? 0; });
+    return n;
+  }
+
   async path() {
     const stats = await this.pc.getStats();
     let pair;
