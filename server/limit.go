@@ -88,6 +88,18 @@ type guarded struct {
 	timer *time.Timer
 }
 
+// clientAddress stands for a client that came through a proxy on this machine (RFC 5737, as relayAddress).
+var clientAddress = net.IPv4(192, 0, 2, 2)
+
+// RemoteAddr is what TURN tells the client its own address is. Firefox takes no relay that answers with a loopback address,
+// which is all that is known behind a proxy. The port still tells clients apart.
+func (c *guarded) RemoteAddr() net.Addr {
+	if a, ok := c.Conn.RemoteAddr().(*net.TCPAddr); ok && a.IP.IsLoopback() {
+		return &net.TCPAddr{IP: clientAddress, Port: a.Port}
+	}
+	return c.Conn.RemoteAddr()
+}
+
 func newGuard(l net.Listener) *guard { return &guard{Listener: l, conns: map[string]*guarded{}} }
 
 func (g *guard) Accept() (net.Conn, error) {
@@ -111,7 +123,7 @@ func (g *guard) Accept() (net.Conn, error) {
 		if full || len(g.idle) >= maxRelayIdle {
 			g.drop(g.idle[0])
 		}
-		g.conns[conn.RemoteAddr().String()] = c
+		g.conns[c.RemoteAddr().String()] = c
 		g.rest(c)
 		g.mu.Unlock()
 		return c, nil

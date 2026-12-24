@@ -1,8 +1,7 @@
 // Why a connection does or does not form: ice.mjs URL PROFILE. Prints both ends' candidates and the pairs tried in 9 seconds.
-import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright');
+import { launch } from './browser.mjs';
 const [url, profile] = process.argv.slice(2);
-const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.CHROMIUM });
+const context = await launch(profile);
 const page = context.pages()[0] ?? await context.newPage();
 page.on('console', m => console.log(m.text()));
 await page.addInitScript(() => {

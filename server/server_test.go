@@ -187,6 +187,32 @@ func TestRelayCarriesPeersAndNothingElse(t *testing.T) {
 	}
 }
 
+// Firefox refuses a relay that says so, and behind a proxy every client comes from there.
+func TestRelayTellsNoClientItIsLoopback(t *testing.T) {
+	_, r, addr := testServer(t)
+	user, password := r.credentials("a")
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	client, err := turn.NewClient(&turn.ClientConfig{TURNServerAddr: addr, STUNServerAddr: addr, Conn: turn.NewSTUNConn(conn), Username: user, Password: password, Realm: realm})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err := client.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := client.SendBindingRequest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host, _, _ := net.SplitHostPort(seen.String()); net.ParseIP(host) == nil || net.ParseIP(host).IsLoopback() {
+		t.Fatalf("the client is told it is %v", seen)
+	}
+}
+
 func TestRelayRejectsExpiredCredentials(t *testing.T) {
 	_, r, addr := testServer(t)
 	r.now = func() time.Time { return time.Now().Add(-2 * credentialTTL) }
