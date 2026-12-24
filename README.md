@@ -90,7 +90,8 @@ This section is about viewers in a browser.
 
 Only paired viewers can connect, and others only while a pairing link is out, for five minutes, once, and after you press Allow. Device and viewer hold
 private keys that cannot be exported, and sign every connection. Media and input are encrypted end to end (DTLS-SRTP). While someone is
-connected the device shows a notification and, with touch enabled, a red frame.
+connected the device shows a notification and Android's own sign for a shared screen. With touch enabled, a red frame also appears for three seconds when
+someone connects and whenever they touch or type; it does not stay, because it is part of the picture.
 
 While akebono's own screens are open on the device, viewers cannot touch or type, so none of them can let another one in. Removing a viewer
 ends its session at once.

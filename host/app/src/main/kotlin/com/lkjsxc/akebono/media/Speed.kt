@@ -8,18 +8,41 @@ import org.webrtc.RTCStatsReport
 class Speed {
     /** Totals and current values, as WebRTC counts them. */
     data class Reading(val codec: String, val encoder: String, val hardware: Boolean?, val width: Long, val height: Long,
-        val frames: Long, val encodeSeconds: Double, val perSecond: Double, val roundTripMs: Double?, val relayed: Boolean)
+        val frames: Long, val encodeSeconds: Double, val perSecond: Double, val roundTripMs: Double?, val relayed: Boolean,
+        /** H.264's kind as negotiated, and what WebRTC says holds the picture back. */
+        val kind: String? = null, val limit: String? = null,
+        val bytes: Long = 0, val packets: Long = 0, val waitSeconds: Double = 0.0, val qp: Long = 0, val atSeconds: Double = 0.0)
 
     private var last: Reading? = null
     private val encode = mutableListOf<Double>()
     private val roundTrip = mutableListOf<Double>()
+    private val rate = mutableListOf<Double>()
+    private val wait = mutableListOf<Double>()
+    private val qp = mutableListOf<Double>()
     private var perSecond = 0.0
+    private var viewer: JSONObject? = null
+
+    /** What the viewer measured on its side. It comes from outside, so only these numbers and short words are kept. */
+    fun seen(said: JSONObject) {
+        val kept = JSONObject()
+        for (key in listOf("frames", "dropped", "freezes", "lost", "bufferMs", "decodeMs", "perSecond", "hardware")) {
+            said.opt(key)?.let { if (it is Boolean || (it is Number && it.toDouble().isFinite())) kept.put(key, it) }
+        }
+        said.optString("decoder").filter { it.isLetterOrDigit() || it in " .()-_" }.take(60).let { if (it.isNotEmpty()) kept.put("decoder", it) }
+        viewer = kept
+    }
 
     fun add(next: Reading) {
         // A changed encoder starts its own totals.
         val before = last?.takeIf { it.encoder == next.encoder && it.frames <= next.frames }
         val frames = next.frames - (before?.frames ?: 0)
         if (frames > 0) encode += (next.encodeSeconds - (before?.encodeSeconds ?: 0.0)) * 1000 / frames
+        if (before != null) {
+            val seconds = next.atSeconds - before.atSeconds
+            if (frames > 0 && seconds > 0) rate += (next.bytes - before.bytes) * 8 / seconds / 1e6
+            if (frames > 0) qp += (next.qp - before.qp).toDouble() / frames
+            if (next.packets > before.packets) wait += (next.waitSeconds - before.waitSeconds) * 1000 / (next.packets - before.packets)
+        }
         next.roundTripMs?.let { roundTrip += it }
         perSecond = maxOf(perSecond, next.perSecond)
         last = next
@@ -30,10 +53,13 @@ class Speed {
         val end = last ?: return null
         if (encode.isEmpty()) return null
         fun tenth(value: Double) = Math.round(value * 10) / 10.0
+        fun middle(values: List<Double>) = if (values.isEmpty()) null else tenth(median(values))
         return JSONObject().put("codec", end.codec).put("encoder", end.encoder).put("hardware", end.hardware)
             .put("width", end.width).put("height", end.height).put("framesPerSecond", Math.round(perSecond))
             .put("encodeMs", tenth(median(encode))).put("encodeWorstMs", tenth(encode.max()))
-            .put("roundTripMs", if (roundTrip.isEmpty()) null else tenth(median(roundTrip))).put("relayed", end.relayed)
+            .put("roundTripMs", middle(roundTrip)).put("relayed", end.relayed)
+            .put("kind", end.kind).put("limitedBy", end.limit)
+            .put("mbps", middle(rate)).put("sendWaitMs", middle(wait)).put("qp", middle(qp)).put("viewer", viewer)
     }
 
     private fun median(values: List<Double>) = values.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
@@ -54,6 +80,9 @@ class Speed {
                 number("framesEncoded")?.toLong() ?: 0, number("totalEncodeTime")?.toDouble() ?: 0.0,
                 number("framesPerSecond")?.toDouble() ?: 0.0,
                 (pair?.get("currentRoundTripTime") as? Number)?.let { it.toDouble() * 1000 }, "relay" in ends,
+                Regex("profile-level-id=(\\w+)").find(rows[video["codecId"]]?.members?.get("sdpFmtpLine") as? String ?: "")?.groupValues?.get(1),
+                video["qualityLimitationReason"] as? String, number("bytesSent")?.toLong() ?: 0, number("packetsSent")?.toLong() ?: 0,
+                number("totalPacketSendDelay")?.toDouble() ?: 0.0, number("qpSum")?.toLong() ?: 0, report.timestampUs / 1e6,
             )
         }
 

@@ -24,6 +24,14 @@ class SpeedTest {
         assertEquals("c2.b", result.getString("encoder"))
     }
 
+    @Test fun theViewerAddsOnlyItsNumbers() {
+        val speed = Speed().apply { add(reading(100, 0.5)) }
+        speed.seen(JSONObject().put("bufferMs", 3.5).put("decoder", "FFmpeg <b>").put("hardware", false).put("frames", "many").put("other", 1))
+        val viewer = speed.result()!!.getJSONObject("viewer")
+        assertEquals(setOf("bufferMs", "decoder", "hardware"), viewer.keySet())
+        assertEquals("FFmpeg b", viewer.getString("decoder"))
+    }
+
     @Test fun nothingSentIsNoResult() {
         assertNull(Speed().result())
         assertNull(Speed().apply { add(reading(0, 0.0)) }.result())

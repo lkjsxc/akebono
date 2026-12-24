@@ -206,6 +206,7 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
                             timing(message.optInt("seq"), received)
                             return@post
                         }
+                        if (kind == "seen") { speed.seen(message); return@post }
                         if (copy && kind != "d" && kind != "u" && kind != "x") return@post
                         if (!order.accept(message.optLong("order"), copy)) return@post
                         if (kind == "d" && MediaTiming.testing) {

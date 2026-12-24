@@ -1,4 +1,5 @@
 // The connection to one host: proves both keys, then opens WebRTC. No interface here.
+import { viewerTiming } from './timing.js';
 import { hear, openRoom, roomOf, say as tell } from './relays.js';
 const text = new TextEncoder();
 export const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -178,7 +179,22 @@ export class Link extends EventTarget {
     return this.offered.sdp;
   }
 
-  up() { this.live = true; this.say('live'); }
+  up() { this.live = true; this.say('live'); this.report(); }
+
+  // The device keeps what this end measured beside its own, for "Copy all measurements". It says nothing of what the picture shows.
+  async report() {
+    const began = performance.now();
+    while (!this.done) {
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      if (this.act?.readyState !== 'open') continue;
+      const v = await viewerTiming(this.pc).catch(() => null);
+      if (!v?.framesDecoded) continue;
+      const mean = (total, count) => count ? Math.round(10000 * total / count) / 10 : undefined;
+      this.act.send(JSON.stringify({ k: 'seen', frames: v.framesDecoded, dropped: v.framesDropped, freezes: v.freezeCount, lost: v.packetsLost,
+        bufferMs: mean(v.jitterBufferDelay, v.jitterBufferEmittedCount), decodeMs: mean(v.totalDecodeTime, v.framesDecoded),
+        perSecond: Math.round(v.framesDecoded / ((performance.now() - began) / 1000)), decoder: v.decoderImplementation, hardware: v.powerEfficientDecoder }));
+    }
+  }
 
   // Chromium finds its connection again when the network returns. Firefox may receive again but stay disconnected and answer
   // nothing, so that its picture stands still for good: then a new connection takes its place.
