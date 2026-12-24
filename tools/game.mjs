@@ -32,8 +32,10 @@ const page = context.pages()[0] ?? await context.newPage();
 const result = { clockRttMs: +clock.rtt.toFixed(1) };
 try {
   await shaped(page);
+  const opened = performance.now();
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden, null, { timeout: 40000 });
+  result.firstPictureMs = Math.round(performance.now() - opened);
   Object.assign(result, await page.evaluate(async ([seconds, taps, ahead, settle]) => {
     const video = document.querySelector('#screen'), rest = ms => new Promise(r => setTimeout(r, ms));
     const canvas = new OffscreenCanvas(32, 2), context = canvas.getContext('2d', { willReadFrequently: true });

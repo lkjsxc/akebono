@@ -4,7 +4,7 @@ See and control your Android device from a browser, on any network. The Android 
 
 [Watch it](https://youtu.be/kSbgBnJQ3js): a browser in Canada controls an emulator in Japan (42 seconds, no sound).
 
-**Status: early, and this branch is new.** Pairing, picture, sound, touch and typing run end to end on an Android 17 emulator. Nothing has been tried on a phone yet, so
+**Status: early.** Pairing, picture, sound, touch and typing run end to end on an Android 17 emulator. Nothing has been tried on a phone yet, so
 its hardware encoder, battery use and heat are unknown.
 
 From a touch in the browser to the changed picture there, 60 touches each, with the browser in a GitHub data centre overseas and the emulator
@@ -21,7 +21,7 @@ From a touch in the browser to the changed picture there, 60 touches each, with 
 One run each, on machines that differ, so this does not rank the browsers. WebKit is Safari's engine; Safari itself has not been tried, and WebKit on
 Linux did not connect through the relay over TLS.
 
-The table was measured with version 0.3, which used a server of ours. This version has none. Its first runs from overseas, one per browser, direct, 60
+The table was measured with version 0.3, which used a server of ours. Since 0.5 there is none. Its first runs from overseas, one per browser, direct, 60
 touches each, all seen, over longer routes (170 to 180 ms round trip): Chromium 270 ms median and 298 ms worst, Firefox 238 and 255, WebKit 235 and 301.
 One earlier Firefox run did not get a direct connection at all.
 
@@ -38,10 +38,30 @@ relay in the app, under "Relay". It is used only when nothing else works, and ca
 - the address and shared secret of a TURN server on a machine with a public address: [coturn](https://github.com/coturn/coturn) with
   `use-auth-secret`, or the small one in `relay/`: `cd relay && go build && AKEBONO_RELAY_SECRET_FILE=secret.txt ./relay`, port 3478 over UDP and TCP.
 
-## Try it at home
+## Install
 
-There is no download yet. You need a computer with Node.js 22, JDK 21, Gradle 9.9 and the Android SDK (`ANDROID_HOME` set, licences accepted), and a
-device with Android 11 or newer and USB debugging on, connected by USB.
+You need a device with Android 11 or newer and a computer with a current Chrome, Edge or Firefox.
+
+1. On the device, download the APK from the [latest release](https://github.com/lkjsxc/akebono/releases/latest) and open it. Android asks you to
+   allow installing from your browser, because the app is not in a store.
+2. Open akebono: "Turn on", then "Share the screen". For touch and typing, press "Open settings" and switch akebono on. Android may first refuse this for
+   an app from outside a store: allow it in the app's info page, under the three dots, "Allow restricted settings".
+3. Press "Pair a viewer", then "Send link", and open the link on the computer. Press "Allow" on the device.
+
+From then on, <https://lkjsxc.github.io/akebono/> in that browser opens the device whenever it is shared.
+
+## Games on a big screen
+
+Open the viewer on the computer at the big screen and press the full screen button: only the picture stays. Keep device and computer on the same
+network, the computer by cable if you can; the viewer should say "direct". The picture is then sent at the device's full resolution, up to 60 times a second.
+
+On an Android 17 emulator with a detailed, scrolling scene at 2400 × 1080, browser on the same machine, it took about 90 ms from the device's screen to
+the browser's (medians of four runs, 24 December 2026). About 40 ms of that is the emulator's software encoder; a phone encodes in hardware, which nobody has measured yet.
+
+## Build it yourself
+
+You need a computer with Node.js 22, JDK 21, Gradle 9.9 and the Android SDK (`ANDROID_HOME` set, licences accepted), and a
+device with USB debugging on, connected by USB.
 
 ```sh
 git clone https://github.com/lkjsxc/akebono && cd akebono
@@ -49,8 +69,7 @@ node tools/relay.mjs 8080 &                                                     
 (cd host && gradle :app:installDebug -Pakebono.page=http://localhost:8080/)     # the app
 ```
 
-1. On the device open akebono: "Turn on", then "Share the screen". For touch and typing, press "Open settings" and switch akebono on.
-2. Press "Pair a viewer", then "Send link", and open the link **on that computer**. Press "Allow" on the device.
+Then go on from step 2, with the browser **on that computer**. An app from a release must be uninstalled first, because its signature differs.
 
 To use other computers, put `web/` on any static host with `https://` (`.github/workflows/pages.yml` does so on GitHub Pages) and build the app with
 its address, ending in `/`. Browsers allow the keys akebono uses only there or on `localhost`.
