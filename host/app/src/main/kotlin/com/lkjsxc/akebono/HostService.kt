@@ -379,7 +379,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
         val live = sessions.values.filter { it.live }
         screen?.setActive(live.isNotEmpty())
         val names = live.map { it.name } + listOfNotNull("Moonlight".takeIf { moonlight?.streaming == true })
-        ControlService.instance?.showFrame(names.isNotEmpty())
+        ControlService.instance?.watched(names.isNotEmpty())
         state = state.copy(running = true, sharing = projection != null, connected = names, connectedKeys = live.mapTo(mutableSetOf()) { it.viewerKey },
             moonlight = moonlight?.state ?: MoonlightLink.State.OFF, pinFor = moonlight?.asking)
         getSystemService(NotificationManager::class.java).notify(NOTE, note())
@@ -426,7 +426,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
         MainActivity.onShown = null
         Pairing.onChange = null
         current = null
-        ControlService.instance?.showFrame(false)
+        ControlService.instance?.watched(false)
         main.removeCallbacks(listen)
         relays.close()
         // Before the graphics context it draws with goes.

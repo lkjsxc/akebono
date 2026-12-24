@@ -22,4 +22,13 @@ class CodecsTest {
         assertEquals(offer, Codecs.prefer(offer, emptyList()))
         assertEquals(offer, Codecs.prefer(offer, listOf("H265")))
     }
+
+    /** What Chromium offers without a hardware decoder. */
+    @Test fun theBestKindOfH264ComesFirst() {
+        val kinds = listOf("1;profile-level-id=42001f", "0;profile-level-id=42001f", "1;profile-level-id=42e01f", "1;profile-level-id=4d001f", "0;profile-level-id=f4001f", "1;profile-level-id=f4001f")
+        val offer = (listOf("m=video 9 UDP/TLS/RTP/SAVPF 96 1 2 3 4 5 6", "a=rtpmap:96 VP8/90000") + kinds.flatMapIndexed { i, kind ->
+            listOf("a=rtpmap:${i + 1} H264/90000", "a=fmtp:${i + 1} level-asymmetry-allowed=1;packetization-mode=$kind")
+        }).joinToString("\r\n")
+        assertEquals("6 4 3 1 5 2 96", video(Codecs.prefer(offer, listOf("H264"))))
+    }
 }

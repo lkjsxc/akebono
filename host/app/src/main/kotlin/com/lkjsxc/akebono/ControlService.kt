@@ -32,7 +32,7 @@ internal fun strokes(code: Int, meta: Int): List<Triple<Int, Int, Int>> {
     return listOf(Triple(KeyEvent.ACTION_DOWN, shift, meta)) + key + Triple(KeyEvent.ACTION_UP, shift, without)
 }
 
-/** Touches and types for paired viewers, and frames the screen while one is connected. */
+/** Touches and types for paired viewers, and frames the screen when one connects and while one does so. */
 class ControlService : AccessibilityService() {
     companion object {
         @Volatile var instance: ControlService? = null
@@ -56,30 +56,44 @@ class ControlService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
-    fun showFrame(show: Boolean) = main.post {
-        val windows = getSystemService(WindowManager::class.java)
-        if (show && frame == null) {
-            val view = View(this).apply {
-                background = GradientDrawable().apply {
-                    setStroke((3 * resources.displayMetrics.density).toInt(), Color.rgb(0xD8, 0x43, 0x2B))
-                }
+    private var watched = false
+    private val fade = Runnable { unframe() }
+
+    /** The frame is part of the picture, so it does not stay around a game that is only watched: Android's own sign and the notification do. */
+    fun watched(now: Boolean) = main.post {
+        if (now == watched) return@post
+        watched = now
+        if (now) return@post frame()
+        unframe()
+        touches.releaseAll()
+        softKeyboardController.showMode = SHOW_MODE_AUTO
+        keyboardHidden = false
+    }
+
+    private fun frame() {
+        main.removeCallbacks(fade)
+        main.postDelayed(fade, 3000)
+        if (frame != null) return
+        val view = View(this).apply {
+            background = GradientDrawable().apply {
+                setStroke((3 * resources.displayMetrics.density).toInt(), Color.rgb(0xD8, 0x43, 0x2B))
             }
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.TRANSLUCENT,
-            ).apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
-            windows.addView(view, params)
-            frame = view
-        } else if (!show) {
-            frame?.let(windows::removeView)
-            frame = null
-            touches.releaseAll()
-            softKeyboardController.showMode = SHOW_MODE_AUTO
-            keyboardHidden = false
         }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+        getSystemService(WindowManager::class.java).addView(view, params)
+        frame = view
+    }
+
+    private fun unframe() {
+        main.removeCallbacks(fade)
+        frame?.let(getSystemService(WindowManager::class.java)::removeView)
+        frame = null
     }
 
     /** Whoever touched last. */
@@ -89,6 +103,7 @@ class ControlService : AccessibilityService() {
     fun input(from: Any, m: JSONObject) {
         // akebono's own screens decide who may connect. A viewer may leave them, but not press or type there.
         if (MainActivity.shown && m.optString("k") != "go") return
+        if (watched) frame()
         when (m.optString("k")) {
             "d", "m", "u" -> { toucher = from; touches.add(m.getString("k"), m.optInt("i"), m.optDouble("x"), m.optDouble("y")) }
             "x" -> touches.releaseAll()
