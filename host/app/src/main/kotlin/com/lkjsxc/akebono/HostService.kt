@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.os.Looper
 import com.lkjsxc.akebono.media.Codecs
 import com.lkjsxc.akebono.media.PlaybackSound
+import com.lkjsxc.akebono.media.Quality
 import com.lkjsxc.akebono.media.ScreenSource
 import com.lkjsxc.akebono.media.Speed
 import com.lkjsxc.akebono.stream.MoonlightLink
@@ -60,6 +61,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
         const val ANSWER = "answer"
         const val REVOKE = "revoke"
         const val STOP = "stop"
+        const val TUNE = "tune"
         const val MOONLIGHT = "moonlight"
         const val PIN = "pin"
         const val FORGET = "forget"
@@ -97,6 +99,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
     override lateinit var video: VideoTrack
     override lateinit var audio: AudioTrack
     override lateinit var hardware: List<String>
+    override val quality by lazy { Quality(this) }
     /** For tests on an emulator: Android's software encoder in the place of a hardware one, and the emulator's network as one at home. */
     private val soft by lazy {
         val file = java.io.File(filesDir, "soft")
@@ -201,6 +204,12 @@ class HostService : Service(), Relays.Listener, Session.Host {
                 if (!on) { moonlight?.close(); moonlight = null } else if (moonlight == null) moonlight = MoonlightLink(this)
                 moonlightChanged()
             }
+            TUNE -> {
+                if (screen?.refreshSize() == true) tellAll()
+                // The kind of picture is agreed on at the start. The viewer comes back by itself.
+                val again = intent.getBooleanExtra("again", false)
+                sessions.values.filter { it.live }.forEach { if (again) end(it) else it.tune() }
+            }
             PIN -> moonlight?.answer(intent.getStringExtra("pin"))
             FORGET -> intent.getByteArrayExtra("certificate")?.let { moonlight?.forget(it) }
             STOP -> {
@@ -222,7 +231,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
             override fun onStop() { if (projection === granted) stopSharing() }
         }, main)
         projection = granted
-        screen = ScreenSource(this, granted, helper, observer, if (soft.isNotEmpty()) { _, _ -> true } else Codecs.able(hardware)).also { it.start() }
+        screen = ScreenSource(this, granted, helper, observer, { quality.side }) { x, y -> soft.isNotEmpty() || Codecs.able(hardware, quality.fps)(x, y) }.also { it.start() }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             runCatching { sound.start(granted) }.onFailure { android.util.Log.w("akebono", "No playback sound", it) }
         }

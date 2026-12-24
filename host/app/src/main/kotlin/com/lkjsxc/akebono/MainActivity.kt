@@ -37,6 +37,7 @@ import android.widget.TextView
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import com.lkjsxc.akebono.media.Quality
 import com.lkjsxc.akebono.stream.MoonlightLink
 import com.lkjsxc.akebono.stream.PrivateStore
 import org.json.JSONArray
@@ -68,6 +69,7 @@ class MainActivity : Activity() {
     private var confirming: Dialog? = null
     private var typingPin: Dialog? = null
     private var relaying: Dialog? = null
+    private var choosing: Dialog? = null
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -110,6 +112,7 @@ class MainActivity : Activity() {
         pairing?.dismiss()
         confirming?.dismiss()
         relaying?.dismiss()
+        choosing?.dismiss()
         asking?.dismiss(); asking = null
         typingPin?.dismiss(); typingPin = null
         count--
@@ -162,6 +165,7 @@ class MainActivity : Activity() {
         val names = viewers.groupingBy { it.name }.eachCount()
         for (viewer in viewers) body.addView(row(viewer, names[viewer.name]!! > 1, viewer.key in s.connectedKeys))
         body.addView(button(R.string.pair, s.sharing) { showPairing() }, space(top = 20))
+        drawPicture()
         drawRelay()
         drawMoonlight(s.moonlight)
         if (s.connected.isEmpty()) {
@@ -238,6 +242,55 @@ class MainActivity : Activity() {
         window?.setDecorFitsSystemWindows(false)
     }
 
+    private class Choice(val value: Int, val name: String, val effect: String)
+
+    private fun drawPicture() {
+        val quality = Quality(this)
+        val auto = getString(R.string.auto)
+        body.addView(text(getString(R.string.picture), 20f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)), space(top = 36))
+        body.addView(text(getString(R.string.picture_text), 16f, SOFT), space(top = 6))
+        fun setting(title: Int, about: Int, now: Int, choices: List<Choice>, again: Boolean = false, set: (Int) -> Unit) {
+            val name = (choices.firstOrNull { it.value == now } ?: choices[0]).name
+            body.addView(row(getString(title), name, R.string.change) {
+                choose(title, about, now, choices) { set(it); HostService.send(this, HostService.TUNE) { putExtra("again", again) }; draw() }
+            })
+        }
+        setting(R.string.bitrate, R.string.bitrate_text, quality.mbps, listOf(Choice(0, auto, getString(R.string.bitrate_auto))) +
+            listOf(5 to R.string.bitrate_5, 10 to R.string.bitrate_10, 20 to R.string.bitrate_20, 35 to R.string.bitrate_35, 50 to R.string.bitrate_50)
+                .map { (n, effect) -> Choice(n, getString(R.string.mbps, n), getString(effect)) }) { quality.mbps = it }
+        val screen = display.mode.let { maxOf(it.physicalWidth, it.physicalHeight) }
+        setting(R.string.size, R.string.size_text, quality.side, listOf(Choice(0, auto, getString(R.string.size_auto))) +
+            listOf(1920 to R.string.size_1920, 1600 to R.string.size_1600, 1280 to R.string.size_1280).filter { it.first < screen }
+                .map { (n, effect) -> Choice(n, getString(R.string.pixels, n), getString(effect)) }) { quality.side = it }
+        val fast = display.supportedModes.any { it.refreshRate > 100 }
+        setting(R.string.rate, R.string.rate_text, quality.fps, listOfNotNull(60 to R.string.rate_60, 30 to R.string.rate_30, (120 to R.string.rate_120).takeIf { fast })
+            .map { (n, effect) -> Choice(n, getString(R.string.fps, n), getString(effect)) }) { quality.fps = it }
+        if (HostService.current?.hardware?.contains("H265") == true) setting(R.string.codec, R.string.codec_text, quality.h264Only,
+            listOf(Choice(0, auto, getString(R.string.codec_auto)), Choice(1, "H.264", getString(R.string.codec_h264))), again = true) { quality.h264Only = it }
+    }
+
+    private fun choose(title: Int, about: Int, now: Int, choices: List<Choice>, set: (Int) -> Unit) {
+        if (!shown) return
+        choosing?.dismiss()
+        choosing = sheet {
+            addView(text(getString(title), 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
+            addView(text(getString(about), 16f, SOFT), space(top = 8))
+            val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            for (choice in choices) list.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                isSelected = choice.value == now
+                if (isSelected) background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setStroke(dp(2), INK) }
+                addView(text(choice.name, 17f, INK, Typeface.create(if (isSelected) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)))
+                addView(text(choice.effect, 14f, SOFT))
+                setOnClickListener { choosing?.dismiss(); set(choice.value) }
+                accessibilityDelegate = AsButton
+            }, space(top = 4))
+            // On a phone held sideways the choices are taller than the screen.
+            addView(ScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(12) })
+        }.apply { show() }
+    }
+
     private fun drawRelay() {
         val address = OwnRelay(this).address
         body.addView(text(getString(R.string.relay), 20f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)), space(top = 36))
@@ -302,6 +355,7 @@ class MainActivity : Activity() {
         pairing?.dismiss()
         confirming?.dismiss()
         relaying?.dismiss()
+        choosing?.dismiss()
         asking = sheet {
             addView(text(getString(R.string.ask_title, name), 24f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)))
             addView(text(getString(R.string.ask_text), 16f, SOFT), space(top = 8))
@@ -381,7 +435,7 @@ class MainActivity : Activity() {
         }.apply { show() }
     }
 
-    private fun row(name: String, detail: String, remove: () -> Unit) = LinearLayout(this).apply {
+    private fun row(name: String, detail: String, action: Int = R.string.remove, run: () -> Unit) = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(0, dp(14), 0, dp(14))
         val words = LinearLayout(context).apply {
@@ -390,7 +444,7 @@ class MainActivity : Activity() {
             addView(text(detail, 14f, SOFT))
         }
         addView(words, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(link(R.string.remove, remove))
+        addView(link(action, run))
     }
 
     private fun need(title: Int, detail: Int, action: Int, run: () -> Unit) = LinearLayout(this).apply {

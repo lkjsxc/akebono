@@ -1,0 +1,66 @@
+package com.lkjsxc.akebono
+
+import com.lkjsxc.akebono.media.Ceiling
+import com.lkjsxc.akebono.media.Speed
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CeilingTest {
+    private var second = 0
+    private var bytes = 0L
+    private var wait = 0.0
+    private var qp = 0L
+    /** One second in which [mbps] left with [each] ms of waiting for a packet. */
+    private fun Ceiling.second(mbps: Double, rtt: Double = 4.0, each: Double = 1.0, kind: Int = 30, free: Boolean = true): Double {
+        second++; bytes += (mbps * 1e6 / 8).toLong(); wait += each; qp += 60L * kind
+        return next(Speed.Reading("H264", "c2.a", true, 2560, 1600, second * 60L, 0.0, 60.0, rtt, false, bytes = bytes, packets = second * 1000L, waitSeconds = wait, qp = qp, atSeconds = second.toDouble()), free)
+    }
+
+    @Test fun aCalmLineRisesToTheMostAndNoFurther() {
+        val c = Ceiling()
+        repeat(30) { c.second(c.mbps) }
+        assertEquals(50.0, c.mbps, 0.0)
+    }
+
+    @Test fun aGoodPictureAsksForNoMore() {
+        val c = Ceiling()
+        repeat(30) { c.second(c.mbps, kind = 20) }
+        assertEquals(12.0, c.mbps, 0.0)
+    }
+
+    @Test fun aLineThatFillsUpIsRelievedAndSettles() {
+        val c = Ceiling()
+        // A line of 20: whatever is above that waits in it.
+        val all = (1..120).map { c.second(minOf(c.mbps, 20.0), rtt = if (c.mbps > 20) 60.0 else 4.0) }
+        assertTrue("$all", all.drop(20).all { it in 12.0..24.0 })
+    }
+
+    @Test fun oneJamCountsOnce() {
+        val c = Ceiling()
+        repeat(12) { c.second(c.mbps) }
+        val high = c.mbps
+        repeat(2) { c.second(c.mbps, each = 80.0) }
+        assertEquals(high * .8, c.mbps, .01)
+    }
+
+    @Test fun lossCountsToo() {
+        val c = Ceiling()
+        repeat(12) { c.second(c.mbps) }
+        val high = c.mbps
+        c.missed(500); c.second(c.mbps)
+        assertTrue(c.mbps < high)
+    }
+
+    @Test fun aRelayOrMeteredNetworkStaysModerate() {
+        val c = Ceiling()
+        repeat(30) { c.second(c.mbps, free = false) }
+        assertEquals(12.0, c.mbps, 0.0)
+    }
+
+    @Test fun whatWasChosenHolds() {
+        val c = Ceiling(8)
+        repeat(10) { c.second(8.0, rtt = 90.0, each = 90.0) }
+        assertEquals(8.0, c.mbps, 0.0)
+    }
+}

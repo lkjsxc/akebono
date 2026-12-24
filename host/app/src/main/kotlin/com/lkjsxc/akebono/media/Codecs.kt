@@ -40,8 +40,8 @@ object Codecs {
         return lines.joinToString("\r\n")
     }
 
-    /** Whether the encoders that will most likely be used keep 60 pictures a second in a size, by their own account. In software, up to 1600. */
-    fun able(hardware: Collection<String>): (Int, Int) -> Boolean {
+    /** Whether the encoders that will most likely be used keep [fps] pictures a second in a size, by their own account. In software, up to 1600. */
+    fun able(hardware: Collection<String>, fps: Int): (Int, Int) -> Boolean {
         val types = mapOf("H264" to "avc", "H265" to "hevc", "AV1" to "av01", "VP9" to "x-vnd.on2.vp9", "VP8" to "x-vnd.on2.vp8")
         // The size is chosen before a viewer says whether it knows H.265, so it has to suit H.264 too.
         val likely = listOf("H265", "H264").filter { it in hardware }.ifEmpty { order.filter { it in hardware }.take(1) }.map { "video/${types[it]}" }
@@ -50,6 +50,6 @@ object Codecs {
                 .firstOrNull { it.isEncoder && it.isHardwareAccelerated && it.supportedTypes.any { t -> t.equals(type, true) } }
                 ?.getCapabilitiesForType(type)?.videoCapabilities
         }
-        return { x, y -> if (sizes.isEmpty()) maxOf(x, y) <= 1600 else sizes.all { it.areSizeAndRateSupported(x, y, 60.0) } }
+        return { x, y -> if (sizes.isEmpty()) maxOf(x, y) <= 1600 else sizes.all { it.areSizeAndRateSupported(x, y, fps.toDouble()) } }
     }
 }

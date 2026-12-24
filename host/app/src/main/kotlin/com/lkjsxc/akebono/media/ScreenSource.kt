@@ -21,6 +21,8 @@ class ScreenSource(
     private val projection: MediaProjection,
     private val helper: SurfaceTextureHelper,
     private val observer: CapturerObserver,
+    /** The longest side the person allows, or 0. */
+    private val most: () -> Int,
     /** Whether the encoder keeps up with a picture of this width and height. */
     private val able: (Int, Int) -> Boolean,
 ) {
@@ -37,7 +39,7 @@ class ScreenSource(
 
     private fun measure(): Point {
         val real = Point().also { @Suppress("DEPRECATION") display.getRealSize(it) }
-        return PictureSize.of(real.x, real.y, able).let { (x, y) -> Point(x, y) }
+        return PictureSize.of(real.x, real.y, most(), able).let { (x, y) -> Point(x, y) }
     }
 
     fun start() {

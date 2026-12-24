@@ -1,8 +1,10 @@
 package com.lkjsxc.akebono
 
 import com.lkjsxc.akebono.media.ActionOrder
+import com.lkjsxc.akebono.media.Ceiling
 import com.lkjsxc.akebono.media.Codecs
 import com.lkjsxc.akebono.media.MediaTiming
+import com.lkjsxc.akebono.media.Quality
 import com.lkjsxc.akebono.media.Speed
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,6 +37,7 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
         val audio: AudioTrack
         /** Codecs this device encodes in hardware. */
         val hardware: List<String>
+        val quality: Quality
         /** Whether the network in use may cost its owner money by the byte. */
         val metered: Boolean
         fun post(action: () -> Unit)
@@ -148,9 +151,8 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
             pc.addTrack(host.audio, listOf("akebono"))
             sender.parameters = sender.parameters.apply {
                 degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
-                encodings.forEach { it.maxBitrateBps = 50_000_000; it.maxFramerate = 60 }
-            }
-            pc.setBitrate(null, null, 12_000_000) // Until the viewer proves near.
+                }
+            limit(ceiling.mbps)
             offered = true
             early.forEach(pc::addIceCandidate)
             early.clear()
@@ -160,7 +162,7 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
                         .put("sig", signed(Protocol.answer(viewerNonce, hostNonce, viewerKey, answer.description))))
                 }), answer)
             }, MediaConstraints())
-        }), SessionDescription(SessionDescription.Type.OFFER, Codecs.prefer(sdp, host.hardware)))
+        }), SessionDescription(SessionDescription.Type.OFFER, Codecs.prefer(sdp, if (host.quality.h264Only == 1) host.hardware - "H265" else host.hardware)))
     }
 
     /** Runs its results on the service handler and ends the session on failure. */
@@ -206,7 +208,7 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
                             timing(message.optInt("seq"), received)
                             return@post
                         }
-                        if (kind == "seen") { speed.seen(message); return@post }
+                        if (kind == "seen") { speed.seen(message); ceiling.missed(message.optLong("lost")); return@post }
                         if (copy && kind != "d" && kind != "u" && kind != "x") return@post
                         if (!order.accept(message.optLong("order"), copy)) return@post
                         if (kind == "d" && MediaTiming.testing) {
@@ -252,24 +254,45 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
     val speed = Speed()
 
     fun measure() {
-        connection?.getStats { stats -> Speed.reading(stats)?.let { host.post { if (live) { speed.add(it); hurry(it) } } } }
+        connection?.getStats { stats -> Speed.reading(stats)?.let { host.post { if (live) { speed.add(it); hurry(it); allow(it) } } } }
     }
 
     private var since = 0L
     private var hurried = false
     private var sender: RtpSender? = null
+    private var ceiling = Ceiling(host.quality.mbps)
+    private var current = 0.0
+
+    /** Uses the settings as they are now. */
+    fun tune() {
+        ceiling = Ceiling(host.quality.mbps)
+        limit(ceiling.mbps)
+    }
+
+    private fun allow(now: Speed.Reading) {
+        val next = ceiling.next(now, !host.metered && !now.relayed)
+        if (kotlin.math.abs(next - current) > .1) limit(next)
+    }
+
+    private fun limit(mbps: Double) {
+        current = mbps
+        val bits = (mbps * 1e6).toInt()
+        sender?.let { it.parameters = it.parameters.apply { encodings.forEach { e -> e.maxBitrateBps = bits; e.maxFramerate = host.quality.fps } } }
+        connection?.setBitrate(null, null, bits + SOUND)
+    }
 
     /**
      * WebRTC begins with a small, coarse picture and takes 20 seconds to find out what a home network carries. A viewer this near gets the full
-     * picture at once: a higher limit makes WebRTC try the line again. For a far one the same start would fill the line's buffer: on 8 Mbit/s
-     * the picture came four seconds late (tools/game.mjs through tools/shape.py).
+     * picture at once. For a far one the same start would fill the line's buffer: on 8 Mbit/s the picture came four seconds late
+     * (tools/game.mjs through tools/shape.py).
      */
     private fun hurry(now: Speed.Reading) {
         val age = (System.nanoTime() - since) / 1e9
         // WebRTC's own first tests end within half a second, and would undo this.
         if (hurried || host.metered || now.relayed || (now.roundTripMs ?: return) > 10 || age !in .6..5.0) return
         hurried = true
-        connection?.setBitrate(null, 25_000_000, 52_000_000) // Picture and sound.
+        val bits = (ceiling.mbps * 1e6).toInt()
+        connection?.setBitrate(null, minOf(bits, 25_000_000), bits + SOUND)
         // The picture was made small for the slow beginning and would grow in steps, for five seconds and more. A change of this forgets that.
         for (way in listOf(RtpParameters.DegradationPreference.DISABLED, RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE)) {
             sender?.let { it.parameters = it.parameters.apply { degradationPreference = way } }
@@ -295,5 +318,10 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
         sender = null
         connection?.dispose()
         connection = null
+    }
+
+    private companion object {
+        /** Room for the sound beside the picture, in bits a second. */
+        const val SOUND = 1_000_000
     }
 }
