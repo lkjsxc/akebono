@@ -134,7 +134,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
         adm.setAudioRecordEnabled(false)
         hardware = if (soft) listOf("H264") else HardwareVideoEncoderFactory(egl.eglBaseContext, true, true).supportedCodecs.map { it.name }.distinct()
         factory = PeerConnectionFactory.builder().setAudioDeviceModule(adm)
-            .setVideoEncoderFactory(promptEncoders(egl.eglBaseContext, soft))
+            .setVideoEncoderFactory(promptEncoders(egl.eglBaseContext, soft) { main.post { screen?.repeatFrame() } })
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
         // Not as a screencast: WebRTC then sends no faster than the picture's average rate, and packets wait in the phone (59 ms instead of 9).
         val source = factory.createVideoSource(false)

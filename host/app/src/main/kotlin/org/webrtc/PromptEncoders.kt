@@ -12,9 +12,9 @@ import android.view.Surface
 /**
  * The encoders WebRTC chooses, each asked to return every picture at once and H.264 in the best kind both ends know. WebRTC asks for neither, and offers
  * no way to: that is why this file stands in its package. [soft] puts Android's software H.264 encoder in place of a hardware one, to test this path on
- * an emulator.
+ * an emulator. [again] is called from any thread when the newest picture should be sent once more.
  */
-fun promptEncoders(egl: EglBase.Context, soft: Boolean): VideoEncoderFactory {
+fun promptEncoders(egl: EglBase.Context, soft: Boolean, again: () -> Unit): VideoEncoderFactory {
     val stock = HardwareVideoEncoderFactory(egl, true, true)
     val avc = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull {
         it.isEncoder && (if (soft) it.name == "c2.android.avc.encoder" else it.isHardwareAccelerated) && it.supportedTypes.any { type -> type.equals("video/avc", true) }
@@ -39,11 +39,13 @@ fun promptEncoders(egl: EglBase.Context, soft: Boolean): VideoEncoderFactory {
                     CodecCapabilities.COLOR_FormatYUV420SemiPlanar, plain.params, 3600, 0, FramerateBitrateAdjuster(), egl as EglBase14.Context)
             val id = info.params["profile-level-id"].orEmpty().lowercase()
             val profile = if (h264) avcKinds.firstOrNull { it.first.take(4) == id.take(4) }?.second else null
-            if (encoder is HardwareVideoEncoder) runCatching {
+            if (encoder !is HardwareVideoEncoder) return encoder
+            runCatching {
                 HardwareVideoEncoder::class.java.getDeclaredField("mediaCodecWrapperFactory").apply { isAccessible = true }
                     .set(encoder, MediaCodecWrapperFactory { Prompt(MediaCodecWrapperFactoryImpl().createByCodecName(it), profile) })
             }.onFailure { Log.w("akebono", "Encoder left as it is", it) }
-            return encoder
+            // A hardware encoder may work on two at once, or hold one until the next comes.
+            return FreshEncoder.of(encoder, if (soft) 1 else 2, again)
         }
     })
 }

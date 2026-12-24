@@ -28,7 +28,7 @@ class SpeedTest {
         val speed = Speed().apply { add(reading(100, 0.5)) }
         speed.seen(JSONObject().put("bufferMs", 3.5).put("decoder", "FFmpeg <b>").put("hardware", false).put("frames", "many").put("other", 1))
         val viewer = speed.result()!!.getJSONObject("viewer")
-        assertEquals(setOf("bufferMs", "decoder", "hardware"), viewer.keySet())
+        assertEquals(setOf("bufferMs", "decoder", "hardware"), viewer.keys().asSequence().toSet())
         assertEquals("FFmpeg b", viewer.getString("decoder"))
     }
 

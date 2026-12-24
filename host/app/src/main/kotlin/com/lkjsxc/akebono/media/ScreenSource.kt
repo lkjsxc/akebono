@@ -9,6 +9,7 @@ import android.view.Display
 import android.view.Surface
 import org.webrtc.CapturerObserver
 import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoFrame
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
@@ -28,6 +29,7 @@ class ScreenSource(
     private val surface = Surface(helper.surfaceTexture)
     private var virtual: VirtualDisplay? = null
     @Volatile private var active = false
+    private var last = 0L
     private val sinks = CopyOnWriteArraySet<ScreenSink>()
 
     var size = measure()
@@ -43,7 +45,10 @@ class ScreenSource(
         helper.startListening { frame ->
             if (active) {
                 if (MediaTiming.testing) MediaTiming.capture()
-                observer.onFrameCaptured(frame)
+                // WebRTC ignores a picture that is not later than the one before, which a repeated one never is.
+                val again = frame.timestampNs <= last
+                last = if (again) maxOf(System.nanoTime(), last + 1_000_000) else frame.timestampNs
+                observer.onFrameCaptured(if (again) VideoFrame(frame.buffer, frame.rotation, last) else frame)
             }
             for (sink in sinks) sink.onFrame(frame)
         }
