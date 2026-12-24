@@ -13,7 +13,7 @@ android {
         // The viewer page, and where it and this app find each other: the same list as in web/relays.js.
         buildConfigField("String", "PAGE", "\"${providers.gradleProperty("akebono.page").getOrElse("https://lkjsxc.github.io/akebono/")}\"")
         buildConfigField("String", "RELAYS", "\"${providers.gradleProperty("akebono.relays").getOrElse(
-            "wss://nos.lol,wss://relay.primal.net,wss://yabu.me,wss://nostr.mom,wss://offchain.pub,wss://relay-jp.nostr.wirednet.jp")}\"")
+            "wss://nos.lol,wss://relay.primal.net,wss://yabu.me,wss://nostr.mom,wss://offchain.pub,wss://nostr.bitcoiner.social")}\"")
         ndk { abiFilters += providers.gradleProperty("akebono.abi").getOrElse("arm64-v8a,x86_64").split(",") }
     }
     // The signing key lives outside the repository. Without it the release build is unsigned.

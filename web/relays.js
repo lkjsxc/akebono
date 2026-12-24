@@ -2,7 +2,7 @@
 // for their topic and need not store them. A relay sees two addresses, a topic and sealed bytes. Relays.kt is the other end.
 const text = new TextEncoder();
 const query = new URLSearchParams(location.search);
-export const known = ['wss://nos.lol', 'wss://relay.primal.net', 'wss://yabu.me', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay-jp.nostr.wirednet.jp'];
+export const known = ['wss://nos.lol', 'wss://relay.primal.net', 'wss://yabu.me', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://nostr.bitcoiner.social'];
 const KIND = 26712;
 const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
 const b64 = bytes => { let s = ''; for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };

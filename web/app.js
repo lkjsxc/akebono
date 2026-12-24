@@ -59,9 +59,10 @@ function connect(host, secret) {
   const mine = link = new Link(host, secret, { relayOnly: query.get('path') === 'relay' });
   const on = (type, run) => mine.addEventListener(type, event => { if (link === mine) run(event.detail); });
   on('wait', () => door('wait', .55, cancel));
-  on('live', room => {
+  on('paired', room => { if (room) remember(host, { room }); });
+  on('live', () => {
     attempt = 0;
-    remember(host, room ? { room } : {});
+    remember(host, {});
     $('door').hidden = true;
     $('stage').hidden = false;
     video.srcObject = mine.stream;
@@ -80,6 +81,8 @@ function connect(host, secret) {
       retry = setTimeout(() => connect(host), Math.min(15000, 500 * 2 ** attempt++));
       return;
     }
+    // Networks lose the first packets now and then; only what fails three times needs a person.
+    if (reason === 'failed' && attempt < 2) { attempt++; door('connecting', .3, cancel); retry = setTimeout(() => connect(host, secret), 500); return; }
     if (reason in words) door(reason, .05, { action: reason === 'failed' ? words.again : words.all, run: reason === 'failed' ? () => connect(host, secret) : list });
   });
 }

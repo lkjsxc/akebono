@@ -50,7 +50,7 @@ function deviceName() {
   return system ? `${browser} · ${system}` : browser;
 }
 
-/** Events: wait, live, state, lost, and closed with a reason. */
+/** Events: wait, paired with the room to keep if there is a new one, live, state, lost, and closed with a reason. */
 export class Link extends EventTarget {
   constructor(host, secret, { relayOnly = false } = {}) {
     super();
@@ -122,6 +122,7 @@ export class Link extends EventTarget {
           } else if (body.k === 'answer') {
         if (!await proven(body.sig, 'akebono-answer-v1', nonce, hostNonce, me.key, await digest(body.sdp))) return this.close('proof');
         clearTimeout(this.timer);
+        this.say('paired', this.kept); // Now, not once connected: the link is used up either way.
         await this.pc.setRemoteDescription({ type: 'answer', sdp: body.sdp });
         this.answered = true;
         for (const c of this.early.splice(0)) await this.pc.addIceCandidate(c);
@@ -170,7 +171,7 @@ export class Link extends EventTarget {
     return this.offered.sdp;
   }
 
-  up() { this.live = true; this.say('live', this.kept); }
+  up() { this.live = true; this.say('live'); }
 
   // Chromium finds its connection again when the network returns. Firefox may receive again but stay disconnected and answer
   // nothing, so that its picture stands still for good: then a new connection takes its place.
