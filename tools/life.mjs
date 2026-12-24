@@ -9,12 +9,13 @@ const frames = () => page.evaluate(() => link().decoded());
 const move = async () => { const before = await frames(); adb('shell', 'cmd', 'statusbar', 'expand-notifications'); await sleep(900); adb('shell', 'cmd', 'statusbar', 'collapse'); await sleep(900); return await frames() - before; };
 const until = async (test, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await sleep(150); } return false; };
 
-const pair = async () => {
+const pair = async (before = () => {}) => {
   const link = sh('tools/press --link').trim();
   adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.MainActivity');
   await visit(measuring(link));
   await until(async () => /Allow it/.test(await title()), 8000);
   const asked = await title();
+  await before();
   sh('tools/press Allow');
   adb('shell', 'input', 'keyevent', 'HOME');
   await live(10000);
@@ -22,7 +23,7 @@ const pair = async () => {
 };
 
 await visit(url);
-if (await until(async () => /no longer paired/.test(await title()), 2500)) await check('picture', pair);
+if (await until(async () => /no longer paired/.test(await title()), 2500)) await check('picture', () => pair());
 await check('picture', async () => { await live(); await sleep(800); return [await move() > 3]; });
 
 await check('server restart leaves the picture alone', async () => {
@@ -38,7 +39,9 @@ await check('the network goes and comes back', async () => {
   const from = Date.now();
   await live(35000);
   const back = Date.now() - from;
-  return [said && await move() > 3, { words, backMs: back }];
+  // Firefox can revive its old connection, and then the picture stands still for up to two seconds more.
+  const moving = await until(async () => await move() > 3, 6000);
+  return [said && moving, { words, backMs: back, movingMs: Date.now() - from }];
 });
 
 await check('locking stops sharing and says so; sharing again brings the picture back', async () => {
@@ -78,7 +81,7 @@ await check('typing ends with the viewer that typed', async () => {
   const after = typed();
   return [before > 0 && after === before, { before, after }];
 });
-await check('pairing after that', pair);
+await check('pairing after that', () => pair());
 
 await check('removing a viewer that resists ends its session at once and keeps it out', async () => {
   // Every new channel once made the host store this viewer again.
@@ -92,6 +95,12 @@ await check('removing a viewer that resists ends its session at once and keeps i
   return [out, { ms: Date.now() - from, title: await title() }];
 });
 
-await check('pairing again', pair);
+await check('pairing again', () => pair());
 await check('a used link is only an address', async () => { await page.reload(); await live(10000); return [true]; });
+await check('a page closed before it could note the pairing still gets back in', async () => {
+  sh('tools/press --revoke');
+  await until(async () => /no longer paired/.test(await title()), 8000);
+  await pair(() => page.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (value, ...key) { return this.name === 'hosts' ? this.count() : put.call(this, value, ...key); }; }));
+  await visit(url); await live(10000); return [true];
+});
 await finish();

@@ -30,7 +30,12 @@ function database(mode, use) {
 export const hosts = {
   all: () => database('readonly', tx => tx.objectStore('hosts').getAll()),
   put: host => database('readwrite', tx => tx.objectStore('hosts').put(host)),
-  remove: id => database('readwrite', tx => tx.objectStore('hosts').delete(id)),
+  remove: id => database('readwrite', tx => { tx.objectStore('keys').delete(`room:${id}`); return tx.objectStore('hosts').delete(id); }),
+};
+// The room a pairing under way will give. The device keeps it from "Allow" on, so it is noted here before asking: this page may close any moment.
+const promised = {
+  get: id => database('readonly', tx => tx.objectStore('keys').get(`room:${id}`)),
+  put: (id, room) => database('readwrite', tx => tx.objectStore('keys').put(room, `room:${id}`)),
 };
 
 // The private key is created unexportable and stays in this browser.
@@ -66,12 +71,13 @@ export class Link extends EventTarget {
 
   async start() {
     const me = await identity(), nonce = b64(crypto.getRandomValues(new Uint8Array(16)));
-    const known = (await hosts.all()).find(host => host.id === this.host);
-    // A link's own room, and the one kept from an earlier pairing. A used link's room is empty, and so is a removed viewer's.
+    const known = (await hosts.all()).find(host => host.id === this.host), next = await promised.get(this.host);
+    // A link's own room, the one kept from an earlier pairing, and one whose pairing was cut short. A used link's room is empty, and so is a removed viewer's.
     const lanes = [];
-    const lane = async (room, kept) => { const box = await openRoom(room), peer = b64(crypto.getRandomValues(new Uint8Array(12))); lanes.push({ ...box, peer, kept, to: await box.topic('host'), from: await box.topic(peer) }); };
-    if (this.secret) await lane(await roomOf(unb64(this.secret)), b64(await roomOf(unb64(this.secret), me.key)));
+    const lane = async (room, kept, asks) => { const box = await openRoom(room), peer = b64(crypto.getRandomValues(new Uint8Array(12))); lanes.push({ ...box, peer, kept, asks, to: await box.topic('host'), from: await box.topic(peer) }); };
+    if (this.secret) await lane(await roomOf(unb64(this.secret)), b64(await roomOf(unb64(this.secret), me.key)), true);
     if (known?.room) await lane(unb64(known.room));
+    if (next && next !== known?.room) await lane(unb64(next), next);
     if (!lanes.length) return this.close('unpaired');
     if (this.done) return;
     let mine, hostKey, hostNonce, work = Promise.resolve(), waiting = [];
@@ -105,7 +111,8 @@ export class Link extends EventTarget {
         this.kept = lane.kept;
         const sdp = await this.offer(send);
         const offer = { k: 'offer', sdp, name: deviceName(), sig: await signed('akebono-offer-v1', hostNonce, nonce, this.host, await digest(sdp)) };
-        if (lane.kept) {
+        if (lane.asks) {
+          await promised.put(this.host, lane.kept);
           const mac = await crypto.subtle.importKey('raw', unb64(this.secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
           offer.pair = b64(await crypto.subtle.sign('HMAC', mac, text.encode(`akebono-pair-v1\n${hostNonce}\n${me.key}`)));
         }
@@ -132,7 +139,7 @@ export class Link extends EventTarget {
     };
 
     // Said again until it is heard: a relay may still be connecting, and keeps nothing for later.
-    this.within(12000, this.secret && !known?.room ? 'expired' : 'offline');
+    this.within(12000, this.secret && !known?.room && !next ? 'expired' : 'offline');
     for (let i = 0; i < 5 && !mine && !this.done; i++) {
       for (const lane of lanes) await say(lane, [{ k: 'hello', key: me.key, nonce }]);
       await new Promise(resolve => setTimeout(resolve, 2500));
