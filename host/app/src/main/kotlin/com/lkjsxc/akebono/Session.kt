@@ -15,6 +15,7 @@ import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpParameters
 import org.webrtc.RtpReceiver
+import org.webrtc.RtpSender
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.VideoTrack
@@ -34,6 +35,8 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
         val audio: AudioTrack
         /** Codecs this device encodes in hardware. */
         val hardware: List<String>
+        /** Whether the network in use may cost its owner money by the byte. */
+        val metered: Boolean
         fun post(action: () -> Unit)
         fun send(session: Session, body: JSONObject)
         /** This viewer has proved itself: asks for the servers its connection may use, for [servers]. */
@@ -141,11 +144,13 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
         connection = pc
         pc.setRemoteDescription(Sdp({
             val sender = pc.addTrack(host.video, listOf("akebono"))
+            this.sender = sender
             pc.addTrack(host.audio, listOf("akebono"))
             sender.parameters = sender.parameters.apply {
                 degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
-                encodings.forEach { it.maxBitrateBps = 12_000_000; it.maxFramerate = 60 }
+                encodings.forEach { it.maxBitrateBps = 30_000_000; it.maxFramerate = 60 }
             }
+            pc.setBitrate(null, null, 12_000_000) // Until the viewer proves near.
             offered = true
             early.forEach(pc::addIceCandidate)
             early.clear()
@@ -173,7 +178,7 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
         }
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = host.post {
             when (state) {
-                PeerConnection.PeerConnectionState.CONNECTED -> if (!live && !ended) { live = true; host.onLive(this@Session) }
+                PeerConnection.PeerConnectionState.CONNECTED -> if (!live && !ended) { live = true; since = System.nanoTime(); host.onLive(this@Session) }
                 PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> host.end(this@Session)
                 else -> {}
             }
@@ -246,7 +251,28 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
     val speed = Speed()
 
     fun measure() {
-        connection?.getStats { stats -> Speed.reading(stats)?.let { host.post { if (live) speed.add(it) } } }
+        connection?.getStats { stats -> Speed.reading(stats)?.let { host.post { if (live) { speed.add(it); hurry(it) } } } }
+    }
+
+    private var since = 0L
+    private var hurried = false
+    private var sender: RtpSender? = null
+
+    /**
+     * WebRTC begins with a small, coarse picture and takes 20 seconds to find out what a home network carries. A viewer this near gets the full
+     * picture at once: a higher limit makes WebRTC try the line again. For a far one the same start would fill the line's buffer: on 8 Mbit/s
+     * the picture came four seconds late (tools/game.mjs through tools/shape.py).
+     */
+    private fun hurry(now: Speed.Reading) {
+        val age = (System.nanoTime() - since) / 1e9
+        // WebRTC's own first tests end within half a second, and would undo this.
+        if (hurried || host.metered || now.relayed || (now.roundTripMs ?: return) > 10 || age !in .6..5.0) return
+        hurried = true
+        connection?.setBitrate(null, 25_000_000, 32_000_000) // Picture and sound.
+        // The picture was made small for the slow beginning and would grow in steps, for five seconds and more. A change of this forgets that.
+        for (way in listOf(RtpParameters.DegradationPreference.DISABLED, RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE)) {
+            sender?.let { it.parameters = it.parameters.apply { degradationPreference = way } }
+        }
     }
 
     fun tell(message: JSONObject) {
@@ -265,6 +291,7 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
     fun close() {
         end()
         actions = null
+        sender = null
         connection?.dispose()
         connection = null
     }

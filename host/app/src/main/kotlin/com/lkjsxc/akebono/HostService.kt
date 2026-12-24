@@ -19,6 +19,7 @@ import android.net.Network
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import com.lkjsxc.akebono.media.Codecs
 import com.lkjsxc.akebono.media.PlaybackSound
 import com.lkjsxc.akebono.media.ScreenSource
 import com.lkjsxc.akebono.media.Speed
@@ -27,7 +28,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.AudioTrack
 import org.webrtc.DefaultVideoDecoderFactory
-import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
 import org.webrtc.HardwareVideoEncoderFactory
 import org.webrtc.MediaConstraints
@@ -35,6 +35,7 @@ import org.webrtc.PeerConnectionFactory
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
+import org.webrtc.promptEncoders
 
 data class HostState(
     val running: Boolean = false,
@@ -96,6 +97,9 @@ class HostService : Service(), Relays.Listener, Session.Host {
     override lateinit var video: VideoTrack
     override lateinit var audio: AudioTrack
     override lateinit var hardware: List<String>
+    /** For tests on an emulator: Android's software encoder in the place of a hardware one, and the emulator's network as one at home. */
+    private val soft by lazy { BuildConfig.DEBUG && java.io.File(filesDir, "soft").exists() }
+    override val metered get() = !soft && getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
     private lateinit var observer: org.webrtc.CapturerObserver
     internal var projection: MediaProjection? = null
         private set
@@ -116,7 +120,10 @@ class HostService : Service(), Relays.Listener, Session.Host {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(this)
             // A screen that sends no frames leaves only the sound's small allowance. Without this WebRTC then probes at that rate, takes
             // the result for the whole link, and drops nearly every frame for seconds once the screen moves again.
-            .setFieldTrials("WebRTC-Bwe-ProbingConfiguration/skip_if_est_larger_than_fraction_of_max:1.0/")
+            .setFieldTrials("WebRTC-Bwe-ProbingConfiguration/skip_if_est_larger_than_fraction_of_max:1.0/" +
+                // Tells the viewer to show each picture the moment it is decoded. Otherwise a browser holds pictures back to even them out and to
+                // wait for the sound: about 60 of 105 ms from screen to screen, measured with tools/game.mjs.
+                "WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/")
             .createInitializationOptions())
         if (BuildConfig.DEBUG) org.webrtc.Logging.enableLogToDebugOutput(org.webrtc.Logging.Severity.LS_INFO)
         egl = EglBase.create()
@@ -125,11 +132,12 @@ class HostService : Service(), Relays.Listener, Session.Host {
             .setUseHardwareAcousticEchoCanceler(false).setUseHardwareNoiseSuppressor(false)
             .setAudioBufferCallback(sound).createAudioDeviceModule()
         adm.setAudioRecordEnabled(false)
-        hardware = HardwareVideoEncoderFactory(egl.eglBaseContext, true, true).supportedCodecs.map { it.name }.distinct()
+        hardware = if (soft) listOf("H264") else HardwareVideoEncoderFactory(egl.eglBaseContext, true, true).supportedCodecs.map { it.name }.distinct()
         factory = PeerConnectionFactory.builder().setAudioDeviceModule(adm)
-            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+            .setVideoEncoderFactory(promptEncoders(egl.eglBaseContext, soft))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
-        val source = factory.createVideoSource(true)
+        // Not as a screencast: WebRTC then sends no faster than the picture's average rate, and packets wait in the phone (59 ms instead of 9).
+        val source = factory.createVideoSource(false)
         observer = source.capturerObserver
         video = factory.createVideoTrack("screen", source)
         val plain = MediaConstraints().apply {
@@ -211,7 +219,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
             override fun onStop() { if (projection === granted) stopSharing() }
         }, main)
         projection = granted
-        screen = ScreenSource(this, granted, helper, observer).also { it.start() }
+        screen = ScreenSource(this, granted, helper, observer, if (soft) { _, _ -> true } else Codecs.able(hardware)).also { it.start() }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             runCatching { sound.start(granted) }.onFailure { android.util.Log.w("akebono", "No playback sound", it) }
         }
@@ -333,6 +341,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
         screen?.repeatFrame()
         // Beside another viewer the new encoder may start just after that frame.
         main.postDelayed({ screen?.repeatFrame() }, 300)
+        main.postDelayed({ if (session.live) session.measure() }, 700)
     }
 
     override fun onInput(session: Session, message: JSONObject) {

@@ -1,5 +1,7 @@
 package com.lkjsxc.akebono.media
 
+import android.media.MediaCodecList
+
 /**
  * Which codec carries the picture. The sender uses the first one in the viewer's offer that both ends know, and
  * browsers offer VP8 first, which many phones can encode only in software. So the offer is reordered here.
@@ -20,5 +22,14 @@ object Codecs {
         val types = words.drop(3).sortedBy { type -> first.indexOf(names[type]).let { if (it < 0) first.size else it } }
         lines[at] = (words.take(3) + types).joinToString(" ")
         return lines.joinToString("\r\n")
+    }
+
+    /** Whether the encoder that will most likely be used keeps 60 pictures a second in a size, by its own account. In software, up to 1600. */
+    fun able(hardware: Collection<String>): (Int, Int) -> Boolean {
+        val type = mapOf("H264" to "avc", "H265" to "hevc", "AV1" to "av01", "VP9" to "x-vnd.on2.vp9", "VP8" to "x-vnd.on2.vp8")[order.firstOrNull { it in hardware }]
+        val sizes = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            .firstOrNull { it.isEncoder && it.isHardwareAccelerated && it.supportedTypes.any { t -> t.equals("video/$type", true) } }
+            ?.getCapabilitiesForType("video/$type")?.videoCapabilities
+        return { x, y -> sizes?.areSizeAndRateSupported(x, y, 60.0) ?: (maxOf(x, y) <= 1600) }
     }
 }

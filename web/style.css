@@ -66,3 +66,10 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
   #delay { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #sky i { transition: none; } }
+/* Full screen: nothing beside the picture. */
+#stage:fullscreen { background: #000; }
+#stage:fullscreen #glass { flex: 1; }
+#stage:fullscreen #dock { position: absolute; right: 0; top: 0; bottom: 0; background: #12182ae6; opacity: 0; pointer-events: none; transition: opacity .15s; }
+#stage:fullscreen:is(.near, :has(#dock :focus-visible)) #dock { opacity: 1; pointer-events: auto; }
+#stage:fullscreen.resting { cursor: none; }
+@media (max-aspect-ratio: 1/1) { #stage:fullscreen #dock { top: auto; left: 0; } }

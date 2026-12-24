@@ -20,7 +20,8 @@ class ScreenSource(
     private val projection: MediaProjection,
     private val helper: SurfaceTextureHelper,
     private val observer: CapturerObserver,
-    private val longSide: Int = 1600,
+    /** Whether the encoder keeps up with a picture of this width and height. */
+    private val able: (Int, Int) -> Boolean,
 ) {
     private val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
     private val density = context.resources.configuration.densityDpi
@@ -34,10 +35,7 @@ class ScreenSource(
 
     private fun measure(): Point {
         val real = Point().also { @Suppress("DEPRECATION") display.getRealSize(it) }
-        val scale = minOf(1.0, longSide.toDouble() / maxOf(real.x, real.y))
-        // Hardware encoders want even sides; many want multiples of 16.
-        fun side(value: Int) = (value * scale / 16).toInt() * 16
-        return Point(side(real.x), side(real.y))
+        return PictureSize.of(real.x, real.y, able).let { (x, y) -> Point(x, y) }
     }
 
     fun start() {
