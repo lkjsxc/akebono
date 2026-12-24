@@ -4,7 +4,8 @@ import { adb, check, finish, live, page, run, sleep, url, visit } from './lib.mj
 const sh = command => run('bash', ['-c', command], 45000);
 const notice = () => page.evaluate(() => document.querySelector('#notice').hidden ? '' : document.querySelector('#notice').textContent);
 const title = () => page.evaluate(() => document.querySelector('#door').hidden ? '' : document.querySelector('#title').textContent);
-const frames = () => page.evaluate(() => document.querySelector('#screen').getVideoPlaybackQuality().totalVideoFrames);
+// The video element's own count stays at zero for a live stream in Firefox.
+const frames = () => page.evaluate(async () => { let n = 0; (await link().pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video') n = s.framesDecoded; }); return n; });
 const move = async () => { const before = await frames(); adb('shell', 'cmd', 'statusbar', 'expand-notifications'); await sleep(900); adb('shell', 'cmd', 'statusbar', 'collapse'); await sleep(900); return await frames() - before; };
 const until = async (test, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await sleep(150); } return false; };
 

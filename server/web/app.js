@@ -66,7 +66,7 @@ function connect(host, secret) {
     if (matchMedia('(pointer: fine)').matches) keys.focus({ preventScroll: true });
     notice();
   });
-  on('state', next => { state = next; if (next.name) remember(host, { name: String(next.name).slice(0, 40) }); notice(); });
+  on('state', next => { state = next; if (next.name) remember(host, { name: String(next.name).slice(0, 40) }); if (!mine.lost) notice(); });
   on('lost', () => notice(words.lost));
   on('closed', reason => {
     if (reason === 'left') return list();

@@ -129,7 +129,8 @@ export class Link extends EventTarget {
     };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') this.up();
-      if (pc.connectionState === 'disconnected') this.say('lost');
+      this.lost = pc.connectionState === 'disconnected';
+      if (this.lost) { this.say('lost'); this.recover(pc); }
       if (pc.connectionState === 'failed') this.close(this.live ? 'lost' : 'failed');
     };
     pc.addTransceiver('video', { direction: 'recvonly' });
@@ -145,6 +146,20 @@ export class Link extends EventTarget {
   }
 
   up() { this.live = true; this.say('live'); }
+
+  // Chromium finds its connection again when the network returns. Firefox may receive again but stay disconnected and answer
+  // nothing, so that its picture stands still for good: then a new connection takes its place.
+  async recover(pc) {
+    const received = async () => { let n = 0; (await pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp') n += s.packetsReceived ?? 0; }); return n; };
+    let before = await received(), growing = 0;
+    while (this.lost && !this.done && growing < 3) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const now = await received();
+      growing = now > before ? growing + 1 : 0;
+      before = now;
+    }
+    if (this.lost) this.close('lost');
+  }
 
   // Presses and releases must arrive; a lost movement is replaced by the next.
   send(message) {

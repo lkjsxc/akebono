@@ -1,6 +1,7 @@
 // Everything a paired viewer does, checked on the device: try.mjs URL PROFILE OUT [ONLY]
 // ONLY is a pattern: checks whose name does not match are left out.
 // Needs a debug build that is on, sharing and allowed to control, and adb on the path. Exits 1 if a check fails.
+import { engine } from './browser.mjs';
 import { adb, check, context, finish, live, out, page, sleep, url, visit } from './lib.mjs';
 const log = () => adb('logcat', '-d', '-s', 'try:I', '-v', 'raw').split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
 const fresh = () => adb('logcat', '-c');
@@ -12,6 +13,37 @@ const at = (x, y) => page.evaluate(([x, y]) => {
 const [W, H] = adb('shell', 'wm', 'size').match(/(\d+)x(\d+)/).slice(1).map(Number);
 
 const turn = way => { adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'); adb('shell', 'settings', 'put', 'system', 'user_rotation', String(way)); };
+
+// Chromium takes fingers and composed text from outside the page. The others get the events a browser would send, made in the page: that
+// checks our handling of them, not the browser's own.
+const cdp = engine === 'chromium' && await context.newCDPSession(page);
+let down = [];
+async function touch(type, points) {
+  if (cdp) return cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  await page.evaluate(([type, points, down]) => {
+    const glass = document.querySelector('#glass');
+    glass.setPointerCapture = () => {}; // Refused for a pointer that does not exist.
+    const tell = (name, p) => glass.dispatchEvent(new PointerEvent(name, { pointerId: 100 + p.id, pointerType: 'touch', clientX: p.x, clientY: p.y, bubbles: true, cancelable: true }));
+    if (type !== 'touchEnd') for (const p of points) tell(type === 'touchStart' ? 'pointerdown' : 'pointermove', p);
+    else for (const p of down) if (!points.some(q => q.id === p.id)) tell('pointerup', p);
+  }, [type, points, down]);
+  down = points;
+}
+async function compose(draft, text) {
+  if (cdp) {
+    await cdp.send('Input.imeSetComposition', { text: draft, selectionStart: draft.length, selectionEnd: draft.length });
+    return cdp.send('Input.insertText', { text });
+  }
+  await page.evaluate(([draft, text, engine]) => {
+    const keys = document.querySelector('#keys'), tell = (type, name, isComposing, data) => keys.dispatchEvent(new type(name, { bubbles: true, isComposing, data }));
+    tell(CompositionEvent, 'compositionstart', false, '');
+    for (const s of [draft, text]) { keys.value = s; tell(CompositionEvent, 'compositionupdate', false, s); tell(InputEvent, 'input', true, s); }
+    tell(CompositionEvent, 'compositionend', false, text);
+    // The key that accepted the text comes last in Safari, marked only by its code. Firefox sends one more input event.
+    if (engine === 'webkit') keys.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }));
+    else tell(InputEvent, 'input', false, text);
+  }, [draft, text, engine]);
+}
 
 turn(0);
 fresh();
@@ -50,15 +82,12 @@ await check('long press is held', async () => {
 
 await check('two fingers pinch', async () => {
   fresh();
-  const cdp = await context.newCDPSession(page), points = async d => {
-    const [a, b] = [await at(.5 - d, .6), await at(.5 + d, .6)];
-    return [{ x: a[0], y: a[1], id: 1 }, { x: b[0], y: b[1], id: 2 }];
-  };
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: await points(.1) });
-  for (let i = 1; i <= 20; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: await points(.1 + .25 * i / 20) }); await sleep(16); }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: (await points(.35)).slice(0, 1) });
+  const points = async d => [await at(.5 - d, .6), await at(.5 + d, .6)].map(([x, y], i) => ({ x, y, id: i + 1 }));
+  await touch('touchStart', await points(.1));
+  for (let i = 1; i <= 20; i++) { await touch('touchMove', await points(.1 + .25 * i / 20)); await sleep(16); }
+  await touch('touchEnd', (await points(.35)).slice(0, 1));
   await sleep(150);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch('touchEnd', []);
   await sleep(700);
   const events = log().filter(e => e.k === 'touch'), two = events.filter(e => e.p.length === 2), last = two.at(-1);
   return [two.length > 5 && Math.abs(Math.abs(last.p[0][0] - last.p[1][0]) / W - .7) < .03 && events.at(-1).a === 'ACTION_UP', { two: two.length, last: last?.p, kinds: [...new Set(events.map(e => e.a))] }];
@@ -81,9 +110,7 @@ await check('typing', async () => {
   return [text() === 'Hello, 42', text()];
 });
 await check('Japanese text through composition', async () => {
-  const cdp = await context.newCDPSession(page);
-  await cdp.send('Input.imeSetComposition', { text: 'あけ', selectionStart: 2, selectionEnd: 2 });
-  await cdp.send('Input.insertText', { text: '曙' });
+  await compose('あけ', '曙');
   await sleep(600);
   return [text() === 'Hello, 42曙', text()];
 });
@@ -115,8 +142,9 @@ await check('Shift with Left, Home and End selects', async () => {
 await check('a paste of 5000 characters arrives whole', async () => {
   const pasted = Array.from({ length: 1000 }, (_, i) => String(i).padStart(4, '0') + (i % 50 === 49 ? '\n' : ' ')).join('');
   const hash = [...pasted].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 0);
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.evaluate(s => navigator.clipboard.writeText(s), pasted);
+  await page.evaluate(s => { const from = document.createElement('textarea'); from.id = 'from'; from.value = s; document.body.append(from); from.select(); }, pasted);
+  await page.keyboard.press('Control+c');
+  await page.evaluate(() => { document.querySelector('#from').remove(); document.querySelector('#keys').focus(); });
   await page.keyboard.press('Control+a'); await page.keyboard.press('Control+v');
   await sleep(2000);
   const last = log().filter(e => e.k === 'text').at(-1);

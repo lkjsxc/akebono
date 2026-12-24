@@ -1,12 +1,11 @@
-// Drives the viewer in Chromium: view.mjs URL PROFILE OUT [measure COUNT | tour]
-// Prints one JSON line. PLAYWRIGHT names the playwright module's folder, CHROMIUM the browser; RECORD a folder for
-// the page as JPEG frames, 1920 by 1080, with frames.txt for ffmpeg's concat reader.
-import { createRequire } from 'node:module';
+// Drives the viewer: view.mjs URL PROFILE OUT [measure COUNT | tour]
+// Prints one JSON line. browser.mjs chooses the browser. RECORD names a folder for the page as JPEG frames,
+// 1920 by 1080, with frames.txt for ffmpeg's concat reader (Chromium only).
 import { mkdirSync, writeFileSync } from 'node:fs';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright');
+import { launch } from './browser.mjs';
 const [url, profile, out, mode, count = '60'] = process.argv.slice(2);
 const record = process.env.RECORD, viewport = record ? { width: 1920, height: 1080 } : { width: 1100, height: 860 };
-const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.CHROMIUM, viewport, args: ['--autoplay-policy=no-user-gesture-required'] });
+const context = await launch(profile, { viewport });
 const page = context.pages()[0] ?? await context.newPage();
 const problems = [];
 page.on('pageerror', e => problems.push(String(e)));

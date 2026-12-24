@@ -36,3 +36,16 @@ test('a long paste is sent in pieces the host types whole', () => {
   assert.ok(act.every(({ s }) => s.isWellFormed()));
   assert.deepEqual(act.map(a => a.order), act.map((_, i) => i + 1));
 });
+
+test('a connection that receives but stays disconnected is replaced; a silent or healed one is left alone', async () => {
+  const run = async (step, heal) => {
+    let packets = 100, reads = 0, closed;
+    const link = { lost: true, close: reason => { closed = reason; link.done = true; } };
+    const pc = { getStats: async () => { packets += step; if (++reads === heal) link.lost = false; return new Map([['v', { type: 'inbound-rtp', packetsReceived: packets }]]); } };
+    const over = Link.prototype.recover.call(link, pc);
+    await Promise.race([over, new Promise(resolve => setTimeout(resolve, 2300))]);
+    link.done = true;
+    return closed;
+  };
+  assert.deepEqual(await Promise.all([run(5), run(0), run(5, 2)]), ['lost', undefined, undefined]);
+});

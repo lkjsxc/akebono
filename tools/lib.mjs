@@ -1,7 +1,6 @@
-// Shared by try.mjs and life.mjs: adb, one viewer in Chromium, and named checks.
+// Shared by try.mjs and life.mjs: adb, one viewer, and named checks.
 import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright');
+import { launch } from './browser.mjs';
 const [address, profile, outName, only = ''] = process.argv.slice(2);
 export const out = outName, url = address.replace('/#', '/?measure#');
 export const run = (file, args, timeout = 10000) => execFileSync(file, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout });
@@ -16,7 +15,7 @@ export const check = async (name, test) => {
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name}  ${detail === undefined ? '' : JSON.stringify(detail)}`);
   if (!ok && name === 'picture') await finish(); // Nothing after it can pass, and each check would wait out its limit.
 };
-export const context = await chromium.launchPersistentContext(profile, { executablePath: process.env.CHROMIUM, viewport: { width: 1100, height: 860 }, args: ['--autoplay-policy=no-user-gesture-required'] });
+export const context = await launch(profile, { viewport: { width: 1100, height: 860 } });
 export const page = context.pages()[0] ?? await context.newPage();
 export const live = (timeout = 40000) => page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden && document.querySelector('#notice').hidden, null, { timeout });
 // Opens an address; a browser that has not opened the device before asks first.
