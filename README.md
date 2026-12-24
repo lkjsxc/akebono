@@ -21,7 +21,9 @@ From a touch in the browser to the changed picture there, 60 touches each, with 
 One run each, on machines that differ, so this does not rank the browsers. WebKit is Safari's engine; Safari itself has not been tried, and WebKit on
 Linux did not connect through the relay over TLS.
 
-The numbers above were measured with version 0.3, which used a server of ours. This version has none.
+The table was measured with version 0.3, which used a server of ours. This version has none. Its first runs from overseas, one per browser, direct, 60
+touches each, all seen, over longer routes (170 to 180 ms round trip): Chromium 270 ms median and 298 ms worst, Firefox 238 and 255, WebKit 235 and 301.
+One earlier Firefox run did not get a direct connection at all.
 
 ## How it connects
 
