@@ -55,8 +55,8 @@ From then on, <https://lkjsxc.github.io/akebono/> in that browser opens the devi
 Open the viewer on the computer at the big screen and press the full screen button: only the picture stays. Keep device and computer on the same
 network, the computer by cable if you can; the viewer should say "direct". The picture is then sent at the device's full resolution, up to 60 times a second.
 
-On an Android 17 emulator with a detailed, scrolling scene at 2400 × 1080, browser on the same machine, it took about 90 ms from the device's screen to
-the browser's (medians of four runs, 24 December 2026). About 40 ms of that is the emulator's software encoder; a phone encodes in hardware, which nobody has measured yet.
+On an Android 17 emulator with a detailed, scrolling scene at 2400 × 1080, browser on the same machine, it took about 85 ms from the device's screen to
+the browser's (seven runs, medians 71 to 90 ms, 24 December 2026). About 40 ms of that is the emulator's software encoder; a phone encodes in hardware, which nobody has measured yet.
 
 ## Build it yourself
 
