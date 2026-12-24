@@ -16,6 +16,9 @@ class CodecsTest {
 
     @Test fun hardwareComesFirst() = assertEquals("103 107 45 96 97 104", video(Codecs.prefer(offer, listOf("AV1", "H264"))))
 
+    @Test fun h265ComesBeforeH264WhereBothKnowIt() =
+        assertEquals("45 103 96 97 104 107", video(Codecs.prefer(offer.replace("45 AV1", "45 H265").replace("107 H264", "107 VP9"), listOf("H264", "H265"))))
+
     @Test fun nothingElseChanges() = assertEquals(offer, Codecs.prefer(offer, listOf("H264")).replace("103 107 96 97 104 45", "96 97 103 104 45 107"))
 
     @Test fun withoutHardwareTheOfferStands() {

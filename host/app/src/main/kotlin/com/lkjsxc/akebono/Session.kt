@@ -148,7 +148,7 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
             pc.addTrack(host.audio, listOf("akebono"))
             sender.parameters = sender.parameters.apply {
                 degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
-                encodings.forEach { it.maxBitrateBps = 30_000_000; it.maxFramerate = 60 }
+                encodings.forEach { it.maxBitrateBps = 50_000_000; it.maxFramerate = 60 }
             }
             pc.setBitrate(null, null, 12_000_000) // Until the viewer proves near.
             offered = true
@@ -269,7 +269,7 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
         // WebRTC's own first tests end within half a second, and would undo this.
         if (hurried || host.metered || now.relayed || (now.roundTripMs ?: return) > 10 || age !in .6..5.0) return
         hurried = true
-        connection?.setBitrate(null, 25_000_000, 32_000_000) // Picture and sound.
+        connection?.setBitrate(null, 25_000_000, 52_000_000) // Picture and sound.
         // The picture was made small for the slow beginning and would grow in steps, for five seconds and more. A change of this forgets that.
         for (way in listOf(RtpParameters.DegradationPreference.DISABLED, RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE)) {
             sender?.let { it.parameters = it.parameters.apply { degradationPreference = way } }

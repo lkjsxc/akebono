@@ -98,8 +98,11 @@ class HostService : Service(), Relays.Listener, Session.Host {
     override lateinit var audio: AudioTrack
     override lateinit var hardware: List<String>
     /** For tests on an emulator: Android's software encoder in the place of a hardware one, and the emulator's network as one at home. */
-    private val soft by lazy { BuildConfig.DEBUG && java.io.File(filesDir, "soft").exists() }
-    override val metered get() = !soft && getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+    private val soft by lazy {
+        val file = java.io.File(filesDir, "soft")
+        if (BuildConfig.DEBUG && file.exists()) file.readText().split(Regex("\\s+")).filter { it.isNotEmpty() }.ifEmpty { listOf("H264") } else emptyList()
+    }
+    override val metered get() = soft.isEmpty() && getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
     private lateinit var observer: org.webrtc.CapturerObserver
     internal var projection: MediaProjection? = null
         private set
@@ -132,9 +135,9 @@ class HostService : Service(), Relays.Listener, Session.Host {
             .setUseHardwareAcousticEchoCanceler(false).setUseHardwareNoiseSuppressor(false)
             .setAudioBufferCallback(sound).createAudioDeviceModule()
         adm.setAudioRecordEnabled(false)
-        hardware = if (soft) listOf("H264") else HardwareVideoEncoderFactory(egl.eglBaseContext, true, true).supportedCodecs.map { it.name }.distinct()
+        hardware = soft.ifEmpty { HardwareVideoEncoderFactory(egl.eglBaseContext, true, true).supportedCodecs.map { it.name }.distinct() }
         factory = PeerConnectionFactory.builder().setAudioDeviceModule(adm)
-            .setVideoEncoderFactory(promptEncoders(egl.eglBaseContext, soft) { main.post { screen?.repeatFrame() } })
+            .setVideoEncoderFactory(promptEncoders(egl.eglBaseContext, soft))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
         // Not as a screencast: WebRTC then sends no faster than the picture's average rate, and packets wait in the phone (59 ms instead of 9).
         val source = factory.createVideoSource(false)
@@ -219,7 +222,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
             override fun onStop() { if (projection === granted) stopSharing() }
         }, main)
         projection = granted
-        screen = ScreenSource(this, granted, helper, observer, if (soft) { _, _ -> true } else Codecs.able(hardware)).also { it.start() }
+        screen = ScreenSource(this, granted, helper, observer, if (soft.isNotEmpty()) { _, _ -> true } else Codecs.able(hardware)).also { it.start() }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             runCatching { sound.start(granted) }.onFailure { android.util.Log.w("akebono", "No playback sound", it) }
         }

@@ -11,13 +11,13 @@ import android.view.Surface
 
 /**
  * The encoders WebRTC chooses, each asked to return every picture at once and H.264 in the best kind both ends know. WebRTC asks for neither, and offers
- * no way to: that is why this file stands in its package. [soft] puts Android's software H.264 encoder in place of a hardware one, to test this path on
- * an emulator. [again] is called from any thread when the newest picture should be sent once more.
+ * no way to: that is why this file stands in its package. [soft] names the codecs for which Android's software encoder takes the place of a hardware one,
+ * to test this path on an emulator.
  */
-fun promptEncoders(egl: EglBase.Context, soft: Boolean, again: () -> Unit): VideoEncoderFactory {
+fun promptEncoders(egl: EglBase.Context, soft: List<String>): VideoEncoderFactory {
     val stock = HardwareVideoEncoderFactory(egl, true, true)
     val avc = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull {
-        it.isEncoder && (if (soft) it.name == "c2.android.avc.encoder" else it.isHardwareAccelerated) && it.supportedTypes.any { type -> type.equals("video/avc", true) }
+        it.isEncoder && (if (soft.isNotEmpty()) it.name == "c2.android.avc.encoder" else it.isHardwareAccelerated) && it.supportedTypes.any { type -> type.equals("video/avc", true) }
     }
     val able = avc?.getCapabilitiesForType("video/avc")?.profileLevels?.map { it.profile }.orEmpty()
     // WebRTC knows of High only in encoders named OMX.Exynos, so every newer phone would send Baseline.
@@ -25,17 +25,17 @@ fun promptEncoders(egl: EglBase.Context, soft: Boolean, again: () -> Unit): Vide
     val own = kinds.map { (id, _) -> VideoCodecInfo("H264", MediaCodecUtils.getCodecProperties(VideoCodecMimeType.H264, false) + ("profile-level-id" to id), listOf()) }
     return DefaultVideoEncoderFactory(object : VideoEncoderFactory {
         override fun getSupportedCodecs(): Array<VideoCodecInfo> {
-            val others = if (soft) emptyList() else stock.supportedCodecs.toList()
-            return (others.filter { it.name != "H264" } + if (soft || others.any { it.name == "H264" }) own else emptyList()).toTypedArray()
+            val all = if (soft.isEmpty()) stock.supportedCodecs.toList() else soft.map { VideoCodecInfo(it, mapOf(), listOf()) }
+            return (all.filter { it.name != "H264" } + if (all.any { it.name == "H264" }) own else emptyList()).toTypedArray()
         }
 
         override fun createEncoder(info: VideoCodecInfo): VideoEncoder? {
             val h264 = info.name == "H264"
-            if (soft && !h264) return null
+            if (soft.isNotEmpty() && info.name !in soft) return null
             // The stock factory refuses the kinds it does not know. Which one it is matters only in Prompt.
             val plain = if (h264) VideoCodecInfo("H264", MediaCodecUtils.getCodecProperties(VideoCodecMimeType.H264, false), listOf()) else info
-            val encoder = if (!soft) stock.createEncoder(plain) else
-                HardwareVideoEncoder(MediaCodecWrapperFactoryImpl(), "c2.android.avc.encoder", VideoCodecMimeType.H264, CodecCapabilities.COLOR_FormatSurface,
+            val encoder = if (soft.isEmpty()) stock.createEncoder(plain) else
+                HardwareVideoEncoder(MediaCodecWrapperFactoryImpl(), if (h264) "c2.android.avc.encoder" else "c2.android.hevc.encoder", VideoCodecMimeType.valueOf(info.name), CodecCapabilities.COLOR_FormatSurface,
                     CodecCapabilities.COLOR_FormatYUV420SemiPlanar, plain.params, 3600, 0, FramerateBitrateAdjuster(), egl as EglBase14.Context)
             val id = info.params["profile-level-id"].orEmpty().lowercase()
             val profile = if (h264) avcKinds.firstOrNull { it.first.take(4) == id.take(4) }?.second else null
@@ -44,8 +44,7 @@ fun promptEncoders(egl: EglBase.Context, soft: Boolean, again: () -> Unit): Vide
                 HardwareVideoEncoder::class.java.getDeclaredField("mediaCodecWrapperFactory").apply { isAccessible = true }
                     .set(encoder, MediaCodecWrapperFactory { Prompt(MediaCodecWrapperFactoryImpl().createByCodecName(it), profile) })
             }.onFailure { Log.w("akebono", "Encoder left as it is", it) }
-            // A hardware encoder may work on two at once, or hold one until the next comes.
-            return FreshEncoder.of(encoder, if (soft) 1 else 2, again)
+            return encoder
         }
     })
 }

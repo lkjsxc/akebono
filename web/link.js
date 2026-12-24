@@ -167,7 +167,8 @@ export class Link extends EventTarget {
       if (this.lost) { this.say('lost'); this.recover(pc); }
       if (pc.connectionState === 'failed') this.close(this.live ? 'lost' : 'failed');
     };
-    pc.addTransceiver('video', { direction: 'recvonly' });
+    const picture = pc.addTransceiver('video', { direction: 'recvonly' });
+    if (sessionStorage.plain) picture.setCodecPreferences?.(RTCRtpReceiver.getCapabilities('video').codecs.filter(c => c.mimeType !== 'video/H265'));
     pc.addTransceiver('audio', { direction: 'recvonly' });
     this.order = 0;
     this.act = pc.createDataChannel('act');
@@ -179,7 +180,19 @@ export class Link extends EventTarget {
     return this.offered.sdp;
   }
 
-  up() { this.live = true; this.say('live'); this.report(); }
+  up() { this.live = true; this.say('live'); this.report(); this.check(); }
+
+  // A browser offers H.265 because its graphics chip says it can. Where pictures come and none can be shown, this tab does without.
+  async check() {
+    await new Promise(resolve => setTimeout(resolve, 4000));
+    if (this.done || sessionStorage.plain) return;
+    const stats = await this.pc.getStats();
+    stats.forEach(s => {
+      if (s.type !== 'inbound-rtp' || s.kind !== 'video' || s.framesDecoded || !(s.framesReceived > 20) || stats.get(s.codecId)?.mimeType !== 'video/H265') return;
+      sessionStorage.plain = 1;
+      this.close('lost');
+    });
+  }
 
   // The device keeps what this end measured beside its own, for "Copy all measurements". It says nothing of what the picture shows.
   async report() {

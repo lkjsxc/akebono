@@ -7,8 +7,9 @@ import android.media.MediaCodecList
  * browsers offer VP8 first, which many phones can encode only in software. So the offer is reordered here.
  */
 object Codecs {
-    // H.264 first: nearly every device encodes it in hardware and nearly every browser decodes it so.
-    private val order = listOf("H264", "H265", "AV1", "VP9", "VP8")
+    // H.265 first: at 30 Mbit/s it is as close to a moving game as H.264 at 50. Browsers offer it only when they decode it in hardware. Then H.264, which
+    // nearly every device encodes in hardware and nearly every browser decodes.
+    private val order = listOf("H265", "H264", "AV1", "VP9", "VP8")
 
     /**
      * The kinds of H.264, best first, as the first four digits of profile-level-id: High (constrained, plain, and inside 4:4:4, whose decoders read plain
@@ -39,12 +40,16 @@ object Codecs {
         return lines.joinToString("\r\n")
     }
 
-    /** Whether the encoder that will most likely be used keeps 60 pictures a second in a size, by its own account. In software, up to 1600. */
+    /** Whether the encoders that will most likely be used keep 60 pictures a second in a size, by their own account. In software, up to 1600. */
     fun able(hardware: Collection<String>): (Int, Int) -> Boolean {
-        val type = mapOf("H264" to "avc", "H265" to "hevc", "AV1" to "av01", "VP9" to "x-vnd.on2.vp9", "VP8" to "x-vnd.on2.vp8")[order.firstOrNull { it in hardware }]
-        val sizes = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-            .firstOrNull { it.isEncoder && it.isHardwareAccelerated && it.supportedTypes.any { t -> t.equals("video/$type", true) } }
-            ?.getCapabilitiesForType("video/$type")?.videoCapabilities
-        return { x, y -> sizes?.areSizeAndRateSupported(x, y, 60.0) ?: (maxOf(x, y) <= 1600) }
+        val types = mapOf("H264" to "avc", "H265" to "hevc", "AV1" to "av01", "VP9" to "x-vnd.on2.vp9", "VP8" to "x-vnd.on2.vp8")
+        // The size is chosen before a viewer says whether it knows H.265, so it has to suit H.264 too.
+        val likely = listOf("H265", "H264").filter { it in hardware }.ifEmpty { order.filter { it in hardware }.take(1) }.map { "video/${types[it]}" }
+        val sizes = likely.mapNotNull { type ->
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                .firstOrNull { it.isEncoder && it.isHardwareAccelerated && it.supportedTypes.any { t -> t.equals(type, true) } }
+                ?.getCapabilitiesForType(type)?.videoCapabilities
+        }
+        return { x, y -> if (sizes.isEmpty()) maxOf(x, y) <= 1600 else sizes.all { it.areSizeAndRateSupported(x, y, 60.0) } }
     }
 }
