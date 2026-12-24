@@ -19,6 +19,19 @@ from permissively licensed descriptions, or from watching the stock client (Flat
 | The client opens the RTSP address from `sessionUrl0`, uses the ports from `SETUP`, and sends the ping word on both media ports | Observed |
 | A client that sees a wrong PIN stops by itself and never sends its last step | Observed |
 
+## What Moonlight needs, and what Android can give
+
+| Moonlight needs from the host | An Android app, without root |
+| --- | --- |
+| Announcement on the network, PIN pairing, certificates | Yes |
+| Stream setup (RTSP) over TCP; picture, sound and control over UDP | Yes, on ordinary ports |
+| Picture in H.264 | Yes, from the device's encoder. H.265, AV1 and HDR are optional for Moonlight and not built |
+| Sound in Opus | Yes, except from apps that forbid recording |
+| Touch, mouse, keyboard | A mouse becomes a finger: no hovering, and its right button is Back. Typing needs Android 13 |
+| Gamepad | **No.** Android offers an app no way to press gamepad buttons |
+
+Sharing must be approved on the device again after a restart or a screen lock, and protected content stays black, as in a browser.
+
 ## What is encrypted
 
 | Traffic | Protection |

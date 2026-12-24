@@ -12,6 +12,10 @@ Checks: `go vet ./... && go test ./...` in `server/`; `gradle :app:testDebugUnit
 End to end on an emulator, through `tools/desktop` (needs `AKEBONO_BUILD_HOST`): source `tools/install.sh`, run `tools/serve.sh`, then
 `tools/try.mjs` (touch, typing, sound, turning) and `tools/life.mjs` (server restart, network loss, lock, removal, pairing), each about a minute.
 `tools/ice.mjs` shows why a connection does not form. The relay must be tested with `?path=relay`: that is the only path where both ends need it.
+`BROWSER=firefox` or `webkit` runs any of these tools in that browser (`tools/browser.mjs`); each needs its own PROFILE folder and pairing. They are muted.
+Without `XDG_RUNTIME_DIR` Firefox finds no sound device and its sound check hangs. Playwright's WebKit on Linux needs GStreamer's "good" plugins.
+Behind a TLS proxy the relay sees every client as loopback; Firefox refuses a relay that says so (`server/limit.go`). A local test does not show such things:
+also try `?path=relay` against a deployed server.
 Delay: open `DelayActivity` with adb, then `view.mjs URL PROFILE OUT measure 60`.
 Press akebono's own buttons with `tools/press`, Android's with `tools/tap`: its `uiautomator dump` suspends accessibility services for a moment,
 which changes akebono's screen and stops its touch input. Viewers cannot touch or type while `MainActivity` is in front: press Home first.
