@@ -24,7 +24,8 @@ internal class Enet(
     }
 
     private class Sent(val datagram: ByteArray, var at: Long, var tries: Int = 0)
-    private class Channel { var next = 1; val waiting = HashMap<Int, ByteArray>() }
+    /** [newest] is the last message delivered: its reliable number, then its unreliable one. */
+    private class Channel { var next = 1; var newest = 0; val waiting = HashMap<Int, ByteArray>() }
 
     private var peer: InetSocketAddress? = null
     private var connectId = 0
@@ -89,8 +90,17 @@ internal class Enet(
                     if (ahead < 512) line.waiting[number] = data
                     else if (ahead < 0x8000) accepted = false // too far ahead to keep: let it be sent again
                     while (true) { ready += line.waiting.remove(line.next) ?: break; line.next = (line.next + 1) and 0xffff }
+                    val passed = (line.next - 1) shl 16
+                    if (passed - line.newest > 0) line.newest = passed
                 }
-                7, 9 -> { b.short; ready += ByteArray(b.short.toInt() and 0xffff).also(b::get) }
+                7 -> {
+                    val order = number shl 16 or (b.short.toInt() and 0xffff)
+                    val data = ByteArray(b.short.toInt() and 0xffff).also(b::get)
+                    val line = channels.getOrPut(channel) { Channel() }
+                    // Late or repeated: something newer has already been delivered.
+                    if (order - line.newest > 0) { line.newest = order; ready += data }
+                }
+                9 -> { b.short; ready += ByteArray(b.short.toInt() and 0xffff).also(b::get) }
                 10 -> { b.int; b.int }
                 11 -> { b.int; b.int; b.int }
                 else -> break@commands // fragments: no control message is that long

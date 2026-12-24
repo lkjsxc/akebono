@@ -23,7 +23,8 @@ internal class VideoPackets(private val packetSize: Int, private val fecPercent:
             val data = minOf(perBlock, count - first)
             var parity = maxOf((data * fecPercent + 99) / 100, minParity)
             if (fecPercent == 0 || data + parity > 255) parity = 0
-            val percent = if (parity == 0) 0 else maxOf(fecPercent, (100 * parity + data - 1) / data)
+            // The client gets the parity count back from this by rounding up, so it is rounded down here.
+            val percent = if (parity == 0) 0 else maxOf(fecPercent, 100 * parity / data)
             val packets = (0 until data).map { i ->
                 val n = first + i
                 val packet = ByteArray(packetSize + 16)

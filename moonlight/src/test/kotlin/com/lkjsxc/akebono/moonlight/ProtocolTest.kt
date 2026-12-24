@@ -169,6 +169,22 @@ class ProtocolTest {
         }
     }
 
+    /** The client works out how many parity packets a block has from its percentage, and repairs with that number. */
+    @Test fun theClientCountsTheParityThatWasSent() {
+        for (minimum in 0..2) {
+            val packets = VideoPackets(1024, 20, minimum)
+            for (count in 1..700) {
+                val blocks = packets.split(ByteArray(count * 1008 - 8), false).groupBy { it[27] }
+                for (block in blocks.values) {
+                    val info = ByteBuffer.wrap(block.first()).order(ByteOrder.LITTLE_ENDIAN).getInt(28)
+                    val data = info ushr 22
+                    val percent = info ushr 4 and 0xff
+                    assertEquals(block.size - data, (data * percent + 99) / 100, "$data data packets, at least $minimum parity")
+                }
+            }
+        }
+    }
+
     /** The client would build the frames after a gap on the wrong picture. */
     @Test fun nothingFollowsDroppedFramesUntilAKeyFrame() {
         var asked = 0
@@ -229,6 +245,18 @@ class ProtocolTest {
         send(0, 6, 0, 1, message("one"))
         send(0, 6, 0, 3, message("three"))
         assertEquals(listOf("one", "two", "three"), List(3) { got.poll(1, TimeUnit.SECONDS) })
+        // Unreliable messages carry the last reliable number and one of their own. The network may delay or repeat them.
+        fun move(after: Int, number: Int, text: String) =
+            send(0, 7, 0, after, ByteBuffer.allocate(4 + text.length).putShort(number.toShort()).put(message(text)).array())
+        move(3, 1, "first")
+        move(3, 3, "third")
+        move(3, 2, "second")
+        move(3, 3, "third")
+        send(0, 6, 0, 4, message("up"))
+        move(3, 4, "fourth")
+        move(4, 1, "next")
+        send(0, 6, 0, 5, message("end"))
+        assertEquals(listOf("first", "third", "up", "next", "end"), generateSequence { got.poll(1, TimeUnit.SECONDS) }.take(5).toList())
         send(0, 4, 0xff, 2, ByteArray(4))
         assertEquals("gone", got.poll(1, TimeUnit.SECONDS))
     }
