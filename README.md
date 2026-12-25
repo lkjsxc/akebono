@@ -61,8 +61,8 @@ but the codec also as exact numbers.
 The picture is H.265 where the device encodes and the browser decodes it in hardware, and H.264 otherwise. Encoded on a desktop's graphics chip at
 30 Mbit/s, the scene below came closer to its source by 3.3 dB (PSNR) with H.265 than with the H.264 Baseline that 0.5 sent.
 
-Pictures come unevenly, so the viewer keeps them for a moment and shows them on the beat on which they were taken (Chromium browsers, such as Chrome and
-Edge). "Wait" under "Picture" in the app sets for how long: 10 ms unless you change it, 0 to show each at once. `?hold=40` in the viewer's address does the same for
+The viewer shows each picture the moment it comes. If motion looks uneven, "Wait" under "Picture" in the app makes it keep pictures for a while and show them
+on the beat on which they were taken (Chromium browsers, such as Chrome and Edge). `?hold=40` in the viewer's address does the same for
 one browser. On an emulator at 60 pictures a second, with the encoder slowed down on purpose, pictures more than 12 ms off the beat were 48 in 100 without a wait,
 18 with 10 ms, 22 with 20, 16 with 30 and 13 with 40 (means of five runs, two of them with stalls like those of Wi-Fi; runs differ widely). The delay from screen to screen rose from 50 ms to between 66 and
 99 in one run each: the browser keeps pictures longer than it is asked to.

@@ -106,9 +106,9 @@
     <string name="hold">表示の待ち時間</string>
     <string name="hold_text">Chrome や Edge が、映像をためてから一定の間隔で表示するまでの時間です。長いほど動きがなめらかになりますが、操作の反映は遅れます。変更すると、見ている側はつなぎ直します。</string>
     <string name="hold_none">なし</string>
-    <string name="hold_0">遅延が最も少なくなります。動きがカクつくことがあります。</string>
-    <string name="hold_usual">標準です。少しの遅延で、カクつきの多くを抑えます。</string>
-    <string name="hold_40">まだカクつくときに試してください。</string>
+    <string name="hold_0">標準です。遅延が最も少なくなります。</string>
+    <string name="hold_10">動きの間隔がそろいますが、遅延は数値以上に増えます。</string>
+    <string name="hold_40">さらに間隔がそろいますが、遅延も増えます。</string>
     <string name="codec">圧縮方式</string>
     <string name="codec_text">映像の圧縮方法です。変更すると、見ている側はつなぎ直します。</string>
     <string name="codec_auto">ブラウザーが対応していれば H.265 を使います。同じビットレートでよりきれいです。対応していなければ H.264 です。</string>

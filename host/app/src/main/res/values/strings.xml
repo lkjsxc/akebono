@@ -106,9 +106,9 @@
     <string name="hold">Wait</string>
     <string name="hold_text">How long Chrome or Edge keeps pictures to show them evenly. A longer wait is smoother, but touches show later. The viewer reconnects when you change this.</string>
     <string name="hold_none">None</string>
-    <string name="hold_0">Least delay. Motion may look uneven.</string>
-    <string name="hold_usual">Usual. Evens out most motion for a little delay.</string>
-    <string name="hold_40">Try this if motion still judders.</string>
+    <string name="hold_0">Usual. Least delay.</string>
+    <string name="hold_10">Evener motion, but more delay than the number says.</string>
+    <string name="hold_40">Evener still, with more delay.</string>
     <string name="codec">Codec</string>
     <string name="codec_text">How the picture is compressed. The viewer reconnects when you change this.</string>
     <string name="codec_auto">H.265 where the browser can show it: sharper at the same bitrate. Otherwise H.264.</string>

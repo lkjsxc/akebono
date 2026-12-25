@@ -270,7 +270,7 @@ class MainActivity : Activity() {
         val fastest = display.supportedModes.maxOf { it.refreshRate }.roundToInt()
         setting(R.string.rate, R.string.rate_text, quality.fps, listOfNotNull(60 to R.string.rate_60, 30 to R.string.rate_30, (120 to R.string.rate_120).takeIf { fastest > 100 })
             .map { (n, effect) -> Choice(n, getString(R.string.fps, n), getString(effect)) }, Exact(Quality.LEAST_FPS..maxOf(60, fastest), R.string.fps, R.string.unit_fps)) { quality.fps = it }
-        setting(R.string.hold, R.string.hold_text, quality.hold, listOf(Quality.USUAL_HOLD to R.string.hold_usual, 0 to R.string.hold_0, 40 to R.string.hold_40)
+        setting(R.string.hold, R.string.hold_text, quality.hold, listOf(0 to R.string.hold_0, 10 to R.string.hold_10, 40 to R.string.hold_40)
             .map { (n, effect) -> Choice(n, if (n == 0) getString(R.string.hold_none) else getString(R.string.ms, n), getString(effect)) }, Exact(Quality.HOLD, R.string.ms, R.string.unit_ms), again = true) { quality.hold = it }
         if (HostService.current?.hardware?.contains("H265") == true) setting(R.string.codec, R.string.codec_text, quality.h264Only,
             listOf(Choice(0, auto, getString(R.string.codec_auto)), Choice(1, "H.264", getString(R.string.codec_h264))), again = true) { quality.h264Only = it }
