@@ -35,13 +35,16 @@ enum Identity {
         return .plain(key)
     }()
 
-    static let spki: Data = switch key { case .enclave(let k): k.publicKey.derRepresentation; case .plain(let k): k.publicKey.derRepresentation }
+    static let spki: Data = {
+        switch key { case .enclave(let k): k.publicKey.derRepresentation; case .plain(let k): k.publicKey.derRepresentation }
+    }()
     static let id = Protocol.hostId(spki)
 
     /// As WebCrypto writes it: r and s, 32 bytes each.
     static func sign(_ text: String) throws -> String {
         let data = Data(text.utf8)
-        return Protocol.b64(switch key { case .enclave(let k): try k.signature(for: data).rawRepresentation; case .plain(let k): try k.signature(for: data).rawRepresentation })
+        let signature = switch key { case .enclave(let k): try k.signature(for: data); case .plain(let k): try k.signature(for: data) }
+        return Protocol.b64(signature.rawRepresentation)
     }
 
     static func verify(_ viewerKey: String, _ text: String, _ signature: String) -> Bool {
