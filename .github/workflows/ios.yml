@@ -8,9 +8,6 @@ on:
     paths: [ios/**, web/**, tools/ios.mjs, .github/workflows/ios.yml]
 permissions:
   contents: read
-concurrency:
-  group: ios-app-${{ github.ref }}
-  cancel-in-progress: true
 defaults:
   run: { shell: bash, working-directory: ios }
 env:
@@ -18,6 +15,7 @@ env:
 jobs:
   ipa:
     runs-on: xcode-27
+    concurrency: { group: "ios-ipa-${{ github.ref }}", cancel-in-progress: true }
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -35,12 +33,14 @@ jobs:
         with: { name: ipa, path: ios/build/akebono-unsigned.ipa, retention-days: 7 }
   tests:
     runs-on: xcode-27
+    concurrency: { group: "ios-tests-${{ github.ref }}", cancel-in-progress: true }
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v5
       - run: swift test --scratch-path build/swift
   viewer:
     runs-on: xcode-27
+    concurrency: { group: "ios-viewer-${{ github.ref }}", cancel-in-progress: true }
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -49,7 +49,7 @@ jobs:
       - run: sw_vers; (cd .. && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --no-package-lock playwright)
       - name: The same app for the Mac itself
         run: |
-          xcodebuild build $BUILD -configuration Debug -destination 'platform=macOS,variant=Mac Catalyst' ARCHS=arm64 SUPPORTS_MACCATALYST=YES \
+          xcodebuild build $BUILD -configuration Debug -destination 'platform=macOS,variant=Mac Catalyst' ARCHS=arm64 \
             IPHONEOS_DEPLOYMENT_TARGET=26.0 CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual -quiet
       - name: End to end
         timeout-minutes: 5
