@@ -55,15 +55,17 @@ From then on, <https://lkjsxc.github.io/akebono/> in that browser opens the devi
 Open the viewer on the computer at the big screen and press the full screen button: only the picture stays. Keep device and computer on the same
 network, the computer by cable if you can; the viewer should say "direct". The picture is then sent at the device's full resolution, up to 60 times a second.
 The bitrate starts at 12 Mbit/s, rises to at most 50 while the picture gains from it, and falls when the network falls behind; on mobile data or
-through a relay it stays at 12 or less. Bitrate, resolution, frame rate and codec can be set under "Picture" in the app, the
-first three also as exact numbers.
+through a relay it stays at 12 or less. Bitrate, resolution, frame rate, wait and codec can be set under "Picture" in the app, all
+but the codec also as exact numbers.
 
 The picture is H.265 where the device encodes and the browser decodes it in hardware, and H.264 otherwise. Encoded on a desktop's graphics chip at
 30 Mbit/s, the scene below came closer to its source by 3.3 dB (PSNR) with H.265 than with the H.264 Baseline that 0.5 sent.
 
-The viewer shows each picture the moment it comes. If motion looks uneven, open the viewer as <https://lkjsxc.github.io/akebono/?hold=40>: it then keeps
-pictures for about 40 ms and shows them on the beat on which they were taken (Chromium browsers, such as Chrome and Edge). On an emulator at 60 pictures a
-second, with the encoder slowed down on purpose, that took pictures more than 12 ms off the beat from 26 to 31 in 100 down to 8 to 17, for about 48 ms more delay.
+Pictures come unevenly, so the viewer keeps them for a moment and shows them on the beat on which they were taken (Chromium browsers, such as Chrome and
+Edge). "Wait" under "Picture" in the app sets for how long: 10 ms unless you change it, 0 to show each at once. `?hold=40` in the viewer's address does the same for
+one browser. On an emulator at 60 pictures a second, with the encoder slowed down on purpose, pictures more than 12 ms off the beat were 48 in 100 without a wait,
+18 with 10 ms, 22 with 20, 16 with 30 and 13 with 40 (means of five runs, two of them with stalls like those of Wi-Fi; runs differ widely). The delay from screen to screen rose from 50 ms to between 66 and
+99 in one run each: the browser keeps pictures longer than it is asked to.
 The number beside the picture is the delay from capture to decoded picture; browsers that cannot tell show the round trip instead. "Copy all measurements"
 under "Last connection" in the app says for each second how evenly pictures were taken, sent and shown.
 

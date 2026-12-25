@@ -58,12 +58,12 @@ function deviceName() {
 
 /** Events: wait, paired with the room to keep if there is a new one, live, state, lost, and closed with a reason. */
 export class Link extends EventTarget {
-  constructor(host, secret, { relayOnly = false, hold = 0 } = {}) {
+  constructor(host, secret, { relayOnly = false, hold } = {}) {
     super();
     this.host = host;
     this.secret = secret;
     this.relayOnly = relayOnly;
-    this.hold = hold;
+    this.hold = hold; // Unless the address says it, the device does.
     this.stream = new MediaStream();
     this.done = false;
     this.shown = backward();
@@ -113,6 +113,7 @@ export class Link extends EventTarget {
         if (!await proven(body.sig, 'akebono-challenge-v1', nonce, hostNonce, me.key)) return this.close('proof');
         mine = lane;
         this.kept = lane.kept;
+        this.hold = Math.min(500, Math.max(0, +(this.hold ?? body.hold) || 0));
         const sdp = await this.offer(send);
         const offer = { k: 'offer', sdp, name: deviceName(), sig: await signed('akebono-offer-v1', hostNonce, nonce, this.host, await digest(sdp)) };
         if (lane.asks) {

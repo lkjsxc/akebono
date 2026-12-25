@@ -79,9 +79,11 @@
     <string name="unit_mbps">Mbps</string>
     <string name="unit_pixels">ピクセル</string>
     <string name="unit_fps">fps</string>
+    <string name="unit_ms">ミリ秒</string>
     <string name="mbps">最大 %1$d Mbps</string>
     <string name="pixels">%1$d ピクセル</string>
     <string name="fps">%1$d fps</string>
+    <string name="ms">%1$d ミリ秒</string>
     <string name="bitrate">ビットレート</string>
     <string name="bitrate_text">映像に使う通信量の上限です。高いほどくっきりします。カクついたり遅れたりするときは、10、それでもだめなら 5 を試してください。</string>
     <string name="bitrate_auto">通信状況に合わせて調整します。最大 50 Mbps。モバイルデータ通信や中継経由では最大 12 Mbps です。</string>
@@ -101,6 +103,12 @@
     <string name="rate_60">なめらかです。ほとんどの画面に合います。</string>
     <string name="rate_30">同じビットレートで 1 コマがきれいになりますが、動きのなめらかさは落ち、操作の反映も少し遅れます。動きの速いゲームには向きません。</string>
     <string name="rate_120">ゲーム、パソコン、その画面がすべて対応していれば、よりなめらかです。解像度が下がることがあり、通信量も増えます。</string>
+    <string name="hold">表示の待ち時間</string>
+    <string name="hold_text">Chrome や Edge が、映像をためてから一定の間隔で表示するまでの時間です。長いほど動きがなめらかになりますが、操作の反映は遅れます。変更すると、見ている側はつなぎ直します。</string>
+    <string name="hold_none">なし</string>
+    <string name="hold_0">遅延が最も少なくなります。動きがカクつくことがあります。</string>
+    <string name="hold_usual">標準です。少しの遅延で、カクつきの多くを抑えます。</string>
+    <string name="hold_40">まだカクつくときに試してください。</string>
     <string name="codec">圧縮方式</string>
     <string name="codec_text">映像の圧縮方法です。変更すると、見ている側はつなぎ直します。</string>
     <string name="codec_auto">ブラウザーが対応していれば H.265 を使います。同じビットレートでよりきれいです。対応していなければ H.264 です。</string>

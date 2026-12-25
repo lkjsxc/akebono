@@ -61,7 +61,7 @@ function connect(host, secret) {
   history.replaceState(null, '', `${location.pathname}${location.search}#${host}`);
   const cancel = { action: words.cancel, quiet: true, run: () => link.close('left') };
   if ($('stage').hidden && !attempt) door('connecting', .3, cancel);
-  const mine = link = new Link(host, secret, { relayOnly: query.get('path') === 'relay', hold: Math.min(500, Math.max(0, +query.get('hold') || 0)) });
+  const mine = link = new Link(host, secret, { relayOnly: query.get('path') === 'relay', hold: query.get('hold') ?? undefined });
   const on = (type, run) => mine.addEventListener(type, event => { if (link === mine) run(event.detail); });
   on('wait', () => door('wait', .55, cancel));
   on('paired', room => { if (room) remember(host, { room }); });

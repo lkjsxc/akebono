@@ -8,8 +8,8 @@ android {
         minSdk = 30
         // 37 would add a local network prompt that this app does not need.
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.6.2"
+        versionCode = 9
+        versionName = "0.6.3"
         // The viewer page, and where it and this app find each other: the same list as in web/relays.js.
         buildConfigField("String", "PAGE", "\"${providers.gradleProperty("akebono.page").getOrElse("https://lkjsxc.github.io/akebono/")}\"")
         buildConfigField("String", "RELAYS", "\"${providers.gradleProperty("akebono.relays").getOrElse(

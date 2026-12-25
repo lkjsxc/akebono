@@ -79,9 +79,11 @@
     <string name="unit_mbps">Mbps</string>
     <string name="unit_pixels">pixels</string>
     <string name="unit_fps">fps</string>
+    <string name="unit_ms">ms</string>
     <string name="mbps">Up to %1$d Mbps</string>
     <string name="pixels">%1$d pixels</string>
     <string name="fps">%1$d fps</string>
+    <string name="ms">%1$d ms</string>
     <string name="bitrate">Bitrate</string>
     <string name="bitrate_text">The most data the picture may use. Higher is sharper. If it stutters or lags, try 10, then 5.</string>
     <string name="bitrate_auto">Adjusts to your network, up to 50 Mbps. On mobile data or through a relay, up to 12 Mbps.</string>
@@ -101,6 +103,12 @@
     <string name="rate_60">Smooth. Right for most screens.</string>
     <string name="rate_30">Each picture is sharper at the same bitrate, but motion is less smooth and touches show slightly later. Not for fast games.</string>
     <string name="rate_120">Smoother only if the game, the computer and its screen all manage it. May lower the resolution and needs more data.</string>
+    <string name="hold">Wait</string>
+    <string name="hold_text">How long Chrome or Edge keeps pictures to show them evenly. A longer wait is smoother, but touches show later. The viewer reconnects when you change this.</string>
+    <string name="hold_none">None</string>
+    <string name="hold_0">Least delay. Motion may look uneven.</string>
+    <string name="hold_usual">Usual. Evens out most motion for a little delay.</string>
+    <string name="hold_40">Try this if motion still judders.</string>
     <string name="codec">Codec</string>
     <string name="codec_text">How the picture is compressed. The viewer reconnects when you change this.</string>
     <string name="codec_auto">H.265 where the browser can show it: sharper at the same bitrate. Otherwise H.264.</string>

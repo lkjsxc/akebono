@@ -90,7 +90,8 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
         if (owner != null && viewerKey != owner) return host.end(this)
         viewerNonce = body.getString("nonce")
         host.send(this, JSONObject().put("k", "challenge").put("key", Protocol.b64(Identity.spki)).put("nonce", hostNonce)
-            .put("sig", signed(Protocol.challenge(viewerNonce, hostNonce, viewerKey))))
+            .put("sig", signed(Protocol.challenge(viewerNonce, hostNonce, viewerKey)))
+            .put("hold", host.quality.hold)) // Now, because it shapes the viewer's offer.
     }
 
     private fun signed(text: String) = Protocol.b64(Protocol.derToRaw(Identity.sign(text)))
