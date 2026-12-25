@@ -60,6 +60,8 @@ jobs:
           node tools/relay.mjs 8080 &
           sleep 1
           node tools/ios.mjs ios/build/derived/Build/Products/Debug-maccatalyst/akebono.app profile out/ios
+          echo "A whole iPhone's screen, on three cores that also decode and show it:"
+          SIDE=0 node tools/ios.mjs ios/build/derived/Build/Products/Debug-maccatalyst/akebono.app profile-whole out/whole
       - uses: actions/upload-artifact@v5
         if: always()
         with: { name: viewer, path: out, retention-days: 3 }

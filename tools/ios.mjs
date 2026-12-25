@@ -23,10 +23,15 @@ page.on('pageerror', e => check('no error in the page', false, String(e)));
 const live = () => page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden, null, { timeout: 60000 });
 // Pictures and what the browser says of them, over some seconds.
 const watch = ms => page.evaluate(async ms => {
-  const read = async () => { const o = {}; (await window.link().pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp') o[s.kind] = s; if (s.type === 'codec') (o.codecs ??= {})[s.id] = s.mimeType; }); return o; };
+  const read = async () => { const o = {}; (await window.link().pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp') o[s.kind] = s; if (s.type === 'codec') { (o.codecs ??= {})[s.id] = s.mimeType; if (/audio/.test(s.mimeType)) (o.formats ??= {})[s.id] = `${s.mimeType} ${s.sdpFmtpLine}`; } }); return o; };
   const a = await read(); await new Promise(r => setTimeout(r, ms)); const b = await read(), v = document.querySelector('#screen');
   return { perSecond: Math.round((b.video.framesDecoded - a.video.framesDecoded) / ms * 1000), size: [v.videoWidth, v.videoHeight], codec: b.codecs[b.video.codecId], back: window.link().shown(),
-    sound: +(((b.audio?.totalAudioEnergy ?? 0) - (a.audio?.totalAudioEnergy ?? 0)).toFixed(4)), soundPackets: (b.audio?.packetsReceived ?? 0) - (a.audio?.packetsReceived ?? 0) };
+    sound: +(((b.audio?.totalAudioEnergy ?? 0) - (a.audio?.totalAudioEnergy ?? 0)).toFixed(4)), soundPackets: (b.audio?.packetsReceived ?? 0) - (a.audio?.packetsReceived ?? 0),
+    // Of a hundred samples, how many the browser had to make up; and how fast they are played, which shows a wrong rate.
+    soundMissing: Math.round(100 * (b.audio.concealedSamples - a.audio.concealedSamples) / (b.audio.totalSamplesReceived - a.audio.totalSamplesReceived)),
+    soundRate: Math.round((b.audio.totalSamplesReceived - a.audio.totalSamplesReceived) / ms * 1000),
+    soundStretched: (b.audio.insertedSamplesForDeceleration + b.audio.removedSamplesForAcceleration) - (a.audio.insertedSamplesForDeceleration + a.audio.removedSamplesForAcceleration),
+    soundFormat: Object.values(b.formats) };
 }, ms);
 try {
   await page.goto(link);
@@ -37,7 +42,7 @@ try {
   const seen = await watch(4000);
   check('most pictures arrive', seen.perSecond >= 30, seen);
   check('none goes back in time', !seen.back, seen.back);
-  check('sound arrives', seen.soundPackets > 100, seen.sound);
+  check('sound arrives whole', seen.sound > .05 && seen.soundMissing < 5, seen.soundMissing);
   const [w, h] = seen.size;
   await page.waitForFunction(w => { const v = document.querySelector('#screen'); return v.videoWidth > v.videoHeight !== w; }, w > h, { timeout: 30000 });
   check('follows a turned screen', true, await page.evaluate(() => [document.querySelector('#screen').videoWidth, document.querySelector('#screen').videoHeight]));
