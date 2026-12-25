@@ -1,3 +1,5 @@
+// The simulator has no ScreenCaptureKit. There MadeUpScreen stands in.
+#if canImport(ScreenCaptureKit)
 import AVFoundation
 import ScreenCaptureKit
 import WebRTC
@@ -94,7 +96,8 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
         let rows = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]], info = rows?.first ?? [:]
         let way = (info[.videoOrientation] as? NSNumber).flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
         let turn: RTCVideoRotation = switch way { case .right, .rightMirrored: ._90; case .down, .downMirrored: ._180; case .left, .leftMirrored: ._270; default: ._0 }
-        let part = Self.part(info, CVPixelBufferGetWidth(picture), CVPixelBufferGetHeight(picture))
+        let points = (info[.contentRect] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+        let part = Sink.part(points, (info[.scaleFactor] as? NSNumber)?.doubleValue, CVPixelBufferGetWidth(picture), CVPixelBufferGetHeight(picture))
         let now = sink.push(picture, sample.presentationTimeStamp.seconds, turn, part: part)
         if now == seen { return }
         seen = now
@@ -104,16 +107,5 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
     }
     /// The size of the last picture. On the sink's queue.
     private var seen = CGSize.zero
-
-    /// Where the screen is in the picture, if there are bars beside it. Apple gives it in points. A screen that was fitted in touches two opposite edges,
-    /// so whatever does not is a misunderstanding, and then the whole picture is better than a wrong part.
-    static func part(_ info: [SCStreamFrameInfo: Any], _ width: Int, _ height: Int) -> CGRect? {
-        guard let row = info[.contentRect] as? NSDictionary, let points = CGRect(dictionaryRepresentation: row), let scale = (info[.scaleFactor] as? NSNumber)?.doubleValue else { return nil }
-        let even = { (side: CGFloat) in (side * scale / 2).rounded() * 2 }
-        let rect = CGRect(x: even(points.minX), y: even(points.minY), width: even(points.width), height: even(points.height))
-        let whole = CGRect(x: 0, y: 0, width: width, height: height)
-        guard rect.width > 0, rect.height > 0, whole.contains(rect), rect.width >= whole.width - 4 || rect.height >= whole.height - 4,
-              rect.width < whole.width - 4 || rect.height < whole.height - 4 else { return nil }
-        return rect
-    }
 }
+#endif

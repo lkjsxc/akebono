@@ -25,7 +25,11 @@ func makeScreen(_ source: RTCVideoSource, _ sound: Sound) -> Screen {
     #if DEBUG
     if ProcessInfo.processInfo.environment["AKEBONO_MADE_UP"] != nil { return MadeUpScreen(source, sound) }
     #endif
+    #if canImport(ScreenCaptureKit)
     return Capture(source, sound)
+    #else
+    return MadeUpScreen(source, sound)
+    #endif
 }
 
 /// The way of a picture into WebRTC, on one queue.
@@ -60,6 +64,18 @@ final class Sink: @unchecked Sendable {
         return turn == ._90 || turn == ._270 ? CGSize(width: size.height, height: size.width) : size
     }
 
+    /// Where the screen is in the picture, if there are bars beside it. Apple gives it in points. A screen that was fitted in touches two opposite edges,
+    /// so whatever does not is a misunderstanding, and then the whole picture is better than a wrong part.
+    static func part(_ points: CGRect?, _ scale: Double?, _ width: Int, _ height: Int) -> CGRect? {
+        guard let points, let scale else { return nil }
+        let even = { (side: CGFloat) in (side * scale / 2).rounded() * 2 }
+        let rect = CGRect(x: even(points.minX), y: even(points.minY), width: even(points.width), height: even(points.height))
+        let whole = CGRect(x: 0, y: 0, width: width, height: height)
+        guard rect.width > 0, rect.height > 0, whole.contains(rect), rect.width >= whole.width - 4 || rect.height >= whole.height - 4,
+              rect.width < whole.width - 4 || rect.height < whole.height - 4 else { return nil }
+        return rect
+    }
+
     func again() { queue.async { if self.active, let (last, turn) = self.last { self.send(last, turn, CACurrentMediaTime()) } } }
 
     private func send(_ picture: RTCCVPixelBuffer, _ turn: RTCVideoRotation, _ seconds: Double) {
@@ -69,7 +85,7 @@ final class Sink: @unchecked Sendable {
     }
 }
 
-#if DEBUG
+#if DEBUG || targetEnvironment(simulator)
 /// Bars that move by the same step each time, and a tone. It turns on its side after twelve seconds, and back after twelve more.
 final class MadeUpScreen: Screen {
     var pace: Pace { sink.pace }
