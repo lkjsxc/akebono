@@ -12,9 +12,9 @@ class CeilingTest {
     private var wait = 0.0
     private var qp = 0L
     /** One second in which [mbps] left with [each] ms of waiting for a packet. */
-    private fun Ceiling.second(mbps: Double, rtt: Double = 4.0, each: Double = 1.0, kind: Int = 30, free: Boolean = true): Double {
+    private fun Ceiling.second(mbps: Double, rtt: Double = 4.0, each: Double = 1.0, kind: Int = 30, free: Boolean = true, limit: String = "bandwidth"): Double {
         second++; bytes += (mbps * 1e6 / 8).toLong(); wait += each; qp += 60L * kind
-        return next(Speed.Reading("H264", "c2.a", true, 2560, 1600, second * 60L, 0.0, 60.0, rtt, false, bytes = bytes, packets = second * 1000L, waitSeconds = wait, qp = qp, atSeconds = second.toDouble()), free)
+        return next(Speed.Reading("H264", "c2.a", true, 2560, 1600, second * 60L, 0.0, 60.0, rtt, false, limit = limit, bytes = bytes, packets = second * 1000L, waitSeconds = wait, qp = qp, atSeconds = second.toDouble()), free)
     }
 
     @Test fun aCalmLineRisesToTheMostAndNoFurther() {
@@ -32,8 +32,9 @@ class CeilingTest {
     @Test fun aLineThatFillsUpIsRelievedAndSettles() {
         val c = Ceiling()
         // A line of 20: whatever is above that waits in it.
-        val all = (1..120).map { c.second(minOf(c.mbps, 20.0), rtt = if (c.mbps > 20) 60.0 else 4.0) }
-        assertTrue("$all", all.drop(20).all { it in 12.0..24.0 })
+        val all = (1..120).map { c.second(minOf(c.mbps, 20.0), rtt = if (c.mbps > 20) 60.0 + it % 3 else 4.0) }
+        assertTrue("$all", all.drop(20).all { it in 12.0..25.0 })
+        assertTrue("$all", all.zipWithNext().count { (a, b) -> b < a } <= 4)
     }
 
     @Test fun oneJamCountsOnce() {
@@ -62,5 +63,22 @@ class CeilingTest {
         val c = Ceiling(8)
         repeat(10) { c.second(8.0, rtt = 90.0, each = 90.0) }
         assertEquals(8.0, c.mbps, 0.0)
+    }
+
+    @Test fun whatWebRtcQueuesAtTheStartIsNoJam() {
+        val c = Ceiling()
+        // As measured on a line with 2 ms: 143, 236, 350 and 160 ms a packet, then nothing.
+        for (each in listOf(143.0, 236.0, 350.0, 160.0)) assertEquals(12.0, c.second(9.0, each = each), 0.0)
+        repeat(4) { c.second(c.mbps) }
+        assertTrue("${c.mbps}", c.mbps > 12)
+    }
+
+    @Test fun oneLateAnswerIsNoJamAndTwoAre() {
+        val c = Ceiling()
+        repeat(6) { c.second(1.0) }
+        repeat(3) { c.second(1.0, rtt = 80.0) }
+        assertEquals(12.0, c.mbps, 0.0)
+        c.second(1.0, rtt = 90.0, limit = "none")
+        assertEquals(9.6, c.mbps, .01)
     }
 }
