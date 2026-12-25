@@ -76,7 +76,8 @@ class Speed {
             .put("roundTripMs", middle(roundTrip)).put("relayed", end.relayed)
             .put("kind", end.kind).put("limitedBy", end.limit)
             .put("mbps", middle(rate)).put("sendWaitMs", middle(wait)).put("qp", middle(qp)).put("viewer", viewer).put("disorder", disorder)
-            .put("readMs", Reads.summary()?.first?.let(::tenth)).put("readWorstMs", Reads.summary()?.second?.let(::tenth))
+            .put("paintMs", Waits.painted.summary()?.first?.let(::tenth)).put("paintWorstMs", Waits.painted.summary()?.second?.let(::tenth))
+            .put("readMs", Waits.read.summary()?.first?.let(::tenth)).put("readWorstMs", Waits.read.summary()?.second?.let(::tenth))
             .put("perSecond: pictures from the screen/longest gap ms/pictures encoded", seconds.joinToString(" "))
             .put("perSecond at the viewer: pictures shown/mean gap ms/spread of the gaps ms", shown.joinToString(" "))
     }

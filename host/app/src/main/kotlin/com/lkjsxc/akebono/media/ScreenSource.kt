@@ -32,6 +32,7 @@ class ScreenSource(
     private var virtual: VirtualDisplay? = null
     @Volatile private var active = false
     private val stamps = Stamps()
+    private val painted = Painted()
     /** How the pictures come from Android. */
     val pace = Pace()
     private val sinks = CopyOnWriteArraySet<ScreenSink>()
@@ -47,6 +48,7 @@ class ScreenSource(
     fun start() {
         helper.setTextureSize(size.x, size.y)
         helper.startListening { frame ->
+            painted.await(frame)
             if (active) {
                 if (MediaTiming.testing) MediaTiming.capture()
                 val now = System.nanoTime()
@@ -91,6 +93,7 @@ class ScreenSource(
         active = false
         sinks.clear()
         helper.stopListening()
+        helper.handler.post { painted.release() }
         virtual?.release()
         virtual = null
         surface.release()

@@ -11,7 +11,7 @@ import android.util.Log
 import android.view.Surface
 import com.lkjsxc.akebono.media.Late
 import com.lkjsxc.akebono.media.Order
-import com.lkjsxc.akebono.media.Reads
+import com.lkjsxc.akebono.media.Waits
 
 /**
  * The encoders WebRTC chooses, each asked to return every picture at once and H.264 in the best kind both ends know. WebRTC asks for neither, and offers
@@ -78,7 +78,7 @@ private class Settled(private val encoder: VideoEncoder, private val late: Late?
             // The encoder's graphics context is the current one on this thread.
             val drawn = System.nanoTime()
             GLES20.glFinish()
-            Reads.add((System.nanoTime() - drawn) / 1e6)
+            Waits.read.add((System.nanoTime() - drawn) / 1e6)
         }
         late?.after()
         return status

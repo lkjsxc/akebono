@@ -32,6 +32,8 @@ At full size the software encoder hides how even pictures are: `wm size 540x1200
 `-no-snapshot -vsync-rate 120` and set `peak_refresh_rate` and `min_refresh_rate` (`settings put system`) to 120.
 A narrow direct line: `NARROW=40 SWING=8 LAN=<this machine's address>` before `tools/game.mjs` gives 40 Mbit/s and 8 for 2 of every 6 seconds (`tools/narrow.mjs`);
 `HOLD=25` stops it for up to 25 ms, two or three times a second, as Wi-Fi does.
+A picture of the screen may be read only after Android has painted it (`Painted`): the encoder's graphics context does not wait for that by itself, and reads
+the picture two to four earlier. An emulator never shows this. Found in a recording of a real game: scenery that moves evenly goes back for one picture.
 A picture of the screen may be given back only after the graphics chip has read it (`Settled` in `PromptEncoders.kt`, `SurfaceSink`): Android paints the next
 one into the same memory. An emulator paints and reads in one queue and so never shows the damage. It shows the early return: `echo 2 > files/late` (with `run-as`)
 gives the chip work, and `tools/game.mjs` then reports `unread` (0.6: 184 of 950, must be 0) beside `backMs`, the steps back in time that the viewer saw.
