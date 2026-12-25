@@ -12,7 +12,7 @@ const check = (name, ok, detail) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${na
 
 rmSync(file, { force: true });
 const app = spawn(`${path}/Contents/MacOS/akebono`, ['-side', process.env.SIDE ?? '1280'], { stdio: ['ignore', log, log], env: { ...process.env,
-  AKEBONO_MADE_UP: file, AKEBONO_ALLOW: '1', AKEBONO_RELAYS: 'ws://localhost:8080', AKEBONO_PAGE: 'http://localhost:8080/?measure' } });
+  AKEBONO_MADE_UP: file, AKEBONO_ALLOW: '1', AKEBONO_RELAYS: 'ws://localhost:8080', AKEBONO_PAGE: 'http://localhost:8080/?measure&relays=ws://localhost:8080' } });
 app.on('exit', (code, signal) => { if (!ending) check('the app keeps running', false, [code, signal]); });
 let ending = false, link;
 for (let i = 0; i < 60 && !link; i++) { await sleep(500); try { link = readFileSync(file, 'utf8'); } catch {} }
