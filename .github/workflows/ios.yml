@@ -35,32 +35,56 @@ jobs:
         with: { name: ipa, path: ios/build/akebono-unsigned.ipa, retention-days: 7 }
   tests:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4
         with: { path: ios/build/packages, key: webrtc-150.7871.10 }
-      - run: |
+      - name: Which simulator
+        timeout-minutes: 3
+        run: |
+          sysctl hw.memsize hw.ncpu; xcodebuild -version; xcrun simctl list devices available
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,l in json.load(sys.stdin)["devices"].items() if "iOS-27" in r for d in l if d["name"].startswith("iPhone")))')
-          xcrun simctl boot $device &
-          xcodebuild test $BUILD -destination "id=$device" -quiet
+          echo "DEVICE=$device" | tee -a $GITHUB_ENV
+      - name: Build
+        timeout-minutes: 10
+        run: xcodebuild build-for-testing $BUILD -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -quiet
+      - name: Start the simulator
+        timeout-minutes: 8
+        run: |
+          (while sleep 20; do date +%T; memory_pressure -Q | tail -1; uptime; done) & watch=$!
+          time xcrun simctl boot $DEVICE; time xcrun simctl bootstatus $DEVICE; kill $watch
+      - name: Tests
+        timeout-minutes: 8
+        run: xcodebuild test-without-building $BUILD -destination "id=$DEVICE" -parallel-testing-enabled NO
   viewer:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4
         with: { path: ios/build/packages, key: webrtc-150.7871.10 }
-      - name: The app in the simulator, and a browser
+      - name: Which simulator
+        timeout-minutes: 3
         run: |
+          sysctl hw.memsize hw.ncpu; xcodebuild -version; xcrun simctl list devices available
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,l in json.load(sys.stdin)["devices"].items() if "iOS-27" in r for d in l if d["name"].startswith("iPhone")))')
-          echo "DEVICE=$device" >> $GITHUB_ENV
-          (cd .. && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --no-package-lock playwright) &
-          xcrun simctl boot $device &
-          xcodebuild build $BUILD -configuration Debug -destination "id=$device" -quiet
-          wait
-          xcrun simctl install $device build/derived/Build/Products/Debug-iphonesimulator/akebono.app
+          echo "DEVICE=$device" | tee -a $GITHUB_ENV
+      - name: Build
+        timeout-minutes: 10
+        run: xcodebuild build-for-testing $BUILD -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -quiet
+      - name: Start the simulator
+        timeout-minutes: 8
+        run: |
+          (while sleep 20; do date +%T; memory_pressure -Q | tail -1; uptime; done) & watch=$!
+          time xcrun simctl boot $DEVICE; time xcrun simctl bootstatus $DEVICE; kill $watch
+      - name: The app and a browser
+        timeout-minutes: 4
+        run: |
+          (cd .. && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --no-package-lock playwright)
+          xcrun simctl install $DEVICE build/derived/Build/Products/Debug-iphonesimulator/akebono.app
       - name: End to end
+        timeout-minutes: 4
         working-directory: .
         env: { CHROMIUM: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome }
         run: |
@@ -69,6 +93,7 @@ jobs:
           node tools/ios.mjs $DEVICE profile out/ios
       - name: The look, in both languages
         if: always()
+        timeout-minutes: 4
         working-directory: .
         run: |
           for language in en ja; do
