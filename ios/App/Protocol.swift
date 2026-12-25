@@ -3,6 +3,13 @@ import Foundation
 
 typealias JSON = [String: Any]
 
+/// For tools/ios.mjs, which keeps what a debug build says. A release says nothing.
+func trace(_ text: @autoclosure () -> String) {
+    #if DEBUG
+    FileHandle.standardError.write(Data("\(Date().formatted(.iso8601.time(includingFractionalSeconds: true))) \(text())\n".utf8))
+    #endif
+}
+
 extension Dictionary where Key == String, Value == Any {
     func text(_ key: String) -> String { self[key] as? String ?? "" }
     func number(_ key: String) -> Double? {

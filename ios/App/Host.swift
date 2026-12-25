@@ -162,6 +162,7 @@ final class Host: ObservableObject, SessionHost {
     }
 
     private func hear(_ topic: String, _ content: String) {
+        trace("heard on \(topic.prefix(6)), known \(rooms[topic] != nil), opens \(rooms[topic]?.0.unseal(topic, content) != nil)")
         guard let (room, owner) = rooms[topic], let said = room.unseal(topic, content),
               let session = sessions.first(where: { $0.peer == said.peer }) ?? arrive(said, room, owner), session.room.topic == topic else { return }
         for body in said.bodies where sessions.contains(where: { $0 === session }) { session.receive(body) }
@@ -189,6 +190,7 @@ final class Host: ObservableObject, SessionHost {
     // What the sessions ask for.
 
     func send(_ session: Session, _ body: JSON) {
+        trace("say \(body.text("k")) \(body.text("why"))")
         let id = ObjectIdentifier(session)
         if outbox[id] == nil {
             outbox[id] = []

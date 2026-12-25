@@ -69,6 +69,7 @@ final class Relays: NSObject, URLSessionWebSocketDelegate {
     }
 
     private func open(_ relay: Relay) {
+        trace("relay \(relay.url) open")
         let socket = http.webSocketTask(with: relay.url)
         socket.maximumMessageSize = 100_000
         relay.socket = socket
@@ -99,7 +100,7 @@ final class Relays: NSObject, URLSessionWebSocketDelegate {
         socket.receive { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, relay.socket === socket, !self.closed else { return }
-                guard case .success(let message) = result else { return self.lost(relay, socket) }
+                guard case .success(let message) = result else { trace("relay receive \(result)"); return self.lost(relay, socket) }
                 if case .string(let text) = message, let row = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Any] { self.receive(relay, row) }
                 self.hear(relay, socket)
             }
@@ -107,9 +108,10 @@ final class Relays: NSObject, URLSessionWebSocketDelegate {
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol: String?) {
-        if let relay = all.first(where: { $0.socket === webSocketTask }) { listen(relay); changed() }
+        if let relay = all.first(where: { $0.socket === webSocketTask }) { trace("relay is open"); listen(relay); changed() }
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        trace("relay ended \(String(describing: error))")
         if let socket = task as? URLSessionWebSocketTask, let relay = all.first(where: { $0.socket === socket }) { lost(relay, socket) }
     }
 
@@ -129,6 +131,7 @@ final class Relays: NSObject, URLSessionWebSocketDelegate {
 
     private func receive(_ relay: Relay, _ message: [Any]) {
         let kind = message.first as? String
+        trace("relay says \(kind ?? "?")")
         if kind == "EOSE" { relay.ready = true; relay.failures = 0; changed() }
         if kind == "CLOSED" { leave(relay) }
         if kind == "OK", message.count > 2, message[2] as? Bool == false {

@@ -60,6 +60,7 @@ final class Session: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate
     }
 
     func receive(_ body: JSON) {
+        trace("\(peer.prefix(4)) says \(body.text("k")), ended \(ended)")
         if ended { return }
         switch body.text("k") {
         // Said again while our reply is on its way or lost.
@@ -155,7 +156,7 @@ final class Session: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate
 
     /// The next step on the main queue, or the end of the session on failure.
     private func go(_ error: Error?, _ step: @escaping (Session) -> Void) {
-        DispatchQueue.main.async { if self.ended { return }; if error == nil { step(self) } else { self.refuse("failed") } }
+        DispatchQueue.main.async { trace("step \(String(describing: error))"); if self.ended { return }; if error == nil { step(self) } else { self.refuse("failed") } }
     }
 
     // The connection's own news, on its thread.
@@ -167,6 +168,7 @@ final class Session: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate
     }
     func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCPeerConnectionState) {
         DispatchQueue.main.async {
+            trace("connection \(state.rawValue)")
             if state == .connected, !self.live, !self.ended { self.live = true; self.since = Date(); self.host.onLive(self) }
             if state == .failed || state == .closed { self.host.end(self) }
         }
