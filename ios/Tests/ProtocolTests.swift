@@ -56,6 +56,22 @@ final class ProtocolTests: XCTestCase {
         XCTAssertNil(room.unseal(room.topic, "x"))
     }
 
+    func testNoNumberFromOutsideIsTooBig() {
+        let said = try? JSONSerialization.jsonObject(with: Data(#"{"huge":1e300,"below":-1e300,"some":7.9,"yes":true,"word":"9"}"#.utf8)) as? JSON
+        XCTAssertEqual(["huge", "below", "some", "yes", "word", "missing"].map { said?.whole($0, 1000) }, [1000, 0, 7, 0, 0, 0])
+    }
+
+    func testDeletingTheAppUnpairsEveryone() throws {
+        let one = UUID().uuidString, two = UUID().uuidString
+        defer { for name in [one, two] { UserDefaults.standard.removePersistentDomain(forName: name) } }
+        let memory = try XCTUnwrap(UserDefaults(suiteName: one))
+        var viewers = Viewers(memory)
+        viewers.put(Viewer(key: "a", name: "A", seen: Date(), room: "r"))
+        XCTAssertNotNil(Viewers(memory).find("a"))
+        XCTAssertNil(Viewers(try XCTUnwrap(UserDefaults(suiteName: two))).find("a"))
+        XCTAssertNil(Viewers(memory).find("a"))
+    }
+
     func testAgreesWithTheViewer() {
         let room = Room.of(Data(0..<16), "viewer")
         XCTAssertEqual(room.topic, "03bf775994e4cd56398834170c326997045783ce7cf1cc4936f20b16eeec072b")

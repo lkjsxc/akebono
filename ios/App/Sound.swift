@@ -64,6 +64,12 @@ final class Sound: NSObject, RTCAudioDevice, @unchecked Sendable {
         stamp.mSampleTime = time
         stamp.mHostTime = mach_absolute_time()
         time += Double(output.frameLength)
-        _ = to.deliverRecordedData(&flags, &stamp, 0, output.frameLength, output.audioBufferList, nil, nil)
+        // Through a block, because given the samples directly WebRTC reads one channel's worth of them and loses the other half.
+        _ = to.deliverRecordedData(&flags, &stamp, 0, output.frameLength, nil, nil) { _, _, _, _, list, _ in
+            let from = output.audioBufferList.pointee.mBuffers, into = list.pointee.mBuffers
+            guard let samples = from.mData, let place = into.mData, into.mDataByteSize == output.frameLength * 4 else { return kAudio_ParamError }
+            memcpy(place, samples, Int(into.mDataByteSize))
+            return noErr
+        }
     }
 }

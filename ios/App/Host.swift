@@ -12,7 +12,7 @@ final class Host: ObservableObject, SessionHost {
     @Published private(set) var running = false
     @Published private(set) var reachable = false
     @Published private(set) var sharing = false
-    /// The system's own question what to share is on the screen, or its answer is being carried out.
+    /// The system's own question what to share is about to appear. If it goes away without an answer, one can ask again.
     @Published private(set) var starting = false
     @Published private(set) var problem: String?
     @Published private(set) var connected: [Viewer] = []
@@ -109,13 +109,12 @@ final class Host: ObservableObject, SessionHost {
         if starting || sharing { return }
         starting = true
         problem = nil
-        // For the question of a new viewer while another app is in front.
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        screen?.stop()
         let screen = makeScreen(source, sound)
         self.screen = screen
         screen.onChange = { [weak self] in self?.tellAll() }
         screen.start { [weak self, weak screen] result in
-            guard let self, self.screen === screen else { return }
+            guard let self, let screen, self.screen === screen else { return }
             self.starting = false
             switch result {
             case .started: self.sharing = true
@@ -123,7 +122,12 @@ final class Host: ObservableObject, SessionHost {
             case .ended(let why): self.screen = nil; self.sharing = false; self.problem = why
             }
             self.refresh()
+            guard self.sharing else { return }
+            screen.again() // Whoever is here already gets what came before this.
+            // For the question of a new viewer while another app is in front.
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak screen] in if let self, let screen, self.screen === screen { self.starting = false } }
     }
 
     func stopSharing() {

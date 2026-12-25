@@ -49,7 +49,10 @@ final class Session: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate
     private var viewerNonce = "", asked = false, ended = false, offered = false, hurried = false
     private var ice: [JSON]?, allowed: String?
     private var connection: RTCPeerConnection?, sender: RTCRtpSender?
-    private var channels: [RTCDataChannel] = []
+    private var act: RTCDataChannel?
+    /// Messages heard but not looked at yet.
+    private let lock = NSLock()
+    private var waiting = 0
     private var early: [RTCIceCandidate] = []
     private var ceiling = Ceiling(Quality.mbps), current = 0.0, since = Date()
     /// Room for the sound beside the picture, in bits a second.
@@ -68,8 +71,8 @@ final class Session: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate
         case "bye": if !live { host.end(self) }
         case "offer": if !asked { asked = true; consider(body) }
         case "ice":
-            guard let c = body["c"] as? JSON else { return }
-            let candidate = RTCIceCandidate(sdp: c.text("candidate"), sdpMLineIndex: Int32(clamping: Int(c.number("sdpMLineIndex") ?? 0)), sdpMid: c["sdpMid"] as? String)
+            guard let c = body["c"] as? JSON, !c.text("candidate").isEmpty else { return }
+            let candidate = RTCIceCandidate(sdp: c.text("candidate"), sdpMLineIndex: Int32(c.whole("sdpMLineIndex", 1000)), sdpMid: c["sdpMid"] as? String)
             // WebRTC drops an address that comes before the offer has been taken in.
             if offered { connection?.add(candidate) { _ in } } else if early.count < 64 { early.append(candidate) }
         default: break
@@ -98,6 +101,7 @@ final class Session: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate
         }
         guard let kept = host.redeem(body.text("pair"), hostNonce, viewerKey) else { return refuse("expired") }
         host.vouch(self)
+        if ended { return } // Too many are watching.
         if paired { host.pair(self, kept); return allow(sdp) }
         host.send(self, ["k": "wait"])
         host.askToPair(self, name) { [weak self] yes in
@@ -174,8 +178,9 @@ final class Session: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate
         }
     }
     func peerConnection(_ pc: RTCPeerConnection, didOpen channel: RTCDataChannel) {
+        guard channel.label == "act" else { return }
         channel.delegate = self
-        DispatchQueue.main.async { if !self.ended { self.channels.append(channel); if self.live, channel.label == "act" { self.host.onLive(self) } } }
+        DispatchQueue.main.async { if !self.ended, self.act == nil { self.act = channel; if self.live { self.host.onLive(self) } } }
     }
     func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCSignalingState) {}
     func peerConnection(_ pc: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
@@ -187,16 +192,19 @@ final class Session: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate
 
     // A page that closes or reloads says so here at once; the connection itself would seem alive for another 15 seconds.
     func dataChannelDidChangeState(_ channel: RTCDataChannel) {
-        if channel.readyState == .closed, channel.label == "act" { DispatchQueue.main.async { if !self.ended { self.host.end(self) } } }
+        if channel.readyState == .closed { DispatchQueue.main.async { if self.act === channel, !self.ended { self.host.end(self) } } }
     }
     func dataChannel(_ channel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
         // Everything else a viewer sends is touch and typing, which stops here.
         guard buffer.data.count < 20_000, let message = try? JSONSerialization.jsonObject(with: buffer.data) as? JSON, ["seen", "ping"].contains(message.text("k")) else { return }
+        // The rest of a flood is lost, so that ending this session never waits long behind it.
+        if !lock.withLock({ waiting < 100 ? { waiting += 1; return true }() : false }) { return }
         DispatchQueue.main.async {
+            self.lock.withLock { self.waiting -= 1 }
             if !self.live { return }
             if message.text("k") == "ping" { return self.host.onPing(self) }
             self.speed.seen(message)
-            self.ceiling.missed(Int(min(1e12, max(0, message.number("lost") ?? 0))))
+            self.ceiling.missed(message.whole("lost", 1e12))
         }
     }
 
@@ -250,14 +258,14 @@ final class Session: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate
     }
 
     func tell(_ message: JSON) {
-        if let act = channels.first(where: { $0.label == "act" }), act.readyState == .open { act.sendData(RTCDataBuffer(data: message.data, isBinary: false)) }
+        if let act, act.readyState == .open { act.sendData(RTCDataBuffer(data: message.data, isBinary: false)) }
     }
 
     func close() {
         ended = true
         live = false
-        for channel in channels { channel.delegate = nil }
-        channels = []
+        act?.delegate = nil
+        act = nil
         sender = nil
         connection?.delegate = nil
         connection?.close()

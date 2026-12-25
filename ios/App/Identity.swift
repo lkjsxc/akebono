@@ -62,7 +62,15 @@ struct Viewer: Codable, Equatable, Identifiable {
 
 /// Paired viewers. Removing one here is what revokes it.
 struct Viewers {
-    private(set) var all: [Viewer] = Vault.get("viewers").flatMap { try? JSONDecoder().decode([Viewer].self, from: $0) } ?? []
+    private(set) var all: [Viewer]
+
+    /// iOS keeps the vault when an app is deleted, but not `memory`. Whoever deletes akebono takes it from every viewer.
+    init(_ memory: UserDefaults = .standard) {
+        let kept = memory.bool(forKey: "viewers") ? Vault.get("viewers") : nil
+        memory.set(true, forKey: "viewers")
+        all = kept.flatMap { try? JSONDecoder().decode([Viewer].self, from: $0) } ?? []
+        if kept == nil { save() }
+    }
 
     func find(_ key: String) -> Viewer? { all.first { $0.key == key } }
     mutating func put(_ viewer: Viewer) { all.removeAll { $0.key == viewer.key }; all.append(viewer); save() }

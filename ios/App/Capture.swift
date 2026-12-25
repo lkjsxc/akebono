@@ -30,6 +30,7 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
 
     func stop() {
         done = nil
+        active = false
         leavePicker()
         let old = stream
         stream = nil
@@ -62,8 +63,7 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
     }
 
     private func begin(_ filter: SCContentFilter) {
-        leavePicker()
-        if stream != nil { return }
+        guard done != nil, stream == nil else { return } // Let go of, or chosen twice.
         let stream = SCStream(filter: filter, configuration: configuration(), delegate: self)
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sink.queue)
@@ -72,7 +72,9 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
         self.stream = stream
         stream.startCapture { [weak self] error in
             DispatchQueue.main.async {
-                guard let self, self.stream === stream else { return }
+                // Let go of while it was starting, when iOS may refuse to stop it.
+                guard let self, self.stream === stream else { if error == nil { stream.stopCapture { _ in } }; return }
+                self.leavePicker()
                 if let error { self.finish(.ended(t("share_failed", error.localizedDescription))) } else { self.finish(.started) }
             }
         }
@@ -92,10 +94,12 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         if type == .audio { return sound.push(sample) }
-        guard type == .screen, sample.isValid, let picture = sample.imageBuffer else { return }
+        guard type == .screen, sample.isValid, sample.presentationTimeStamp.isNumeric, let picture = sample.imageBuffer else { return }
         let rows = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]], info = rows?.first ?? [:]
         let way = (info[.videoOrientation] as? NSNumber).flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
-        let turn: RTCVideoRotation = switch way { case .right, .rightMirrored: ._90; case .down, .downMirrored: ._180; case .left, .leftMirrored: ._270; default: ._0 }
+        // By the name's own meaning left and right would be the other way round. Those who show ReplayKit's pictures, which say it in the same words, found this.
+        // Not yet seen on a device with ScreenCaptureKit.
+        let turn: RTCVideoRotation = switch way { case .left, .leftMirrored: ._90; case .down, .downMirrored: ._180; case .right, .rightMirrored: ._270; default: ._0 }
         let points = (info[.contentRect] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
         let part = Picture.part(points, (info[.scaleFactor] as? NSNumber)?.doubleValue, CVPixelBufferGetWidth(picture), CVPixelBufferGetHeight(picture))
         let now = sink.push(picture, sample.presentationTimeStamp.seconds, turn, part: part)

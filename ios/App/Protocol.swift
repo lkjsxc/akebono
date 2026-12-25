@@ -12,6 +12,8 @@ func trace(_ text: @autoclosure () -> String) {
 
 extension Dictionary where Key == String, Value == Any {
     func text(_ key: String) -> String { self[key] as? String ?? "" }
+    /// A whole number from 0 to `most`, whatever a stranger wrote there: turning a number too big for Int into one ends the app.
+    func whole(_ key: String, _ most: Double) -> Int { Int(min(most, max(0, number(key) ?? 0))) }
     func number(_ key: String) -> Double? {
         // A true or false is a number to Foundation, and must not count as one here.
         guard let n = self[key] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite else { return nil }
