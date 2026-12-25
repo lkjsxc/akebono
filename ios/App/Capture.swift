@@ -97,7 +97,7 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
         let way = (info[.videoOrientation] as? NSNumber).flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
         let turn: RTCVideoRotation = switch way { case .right, .rightMirrored: ._90; case .down, .downMirrored: ._180; case .left, .leftMirrored: ._270; default: ._0 }
         let points = (info[.contentRect] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
-        let part = Sink.part(points, (info[.scaleFactor] as? NSNumber)?.doubleValue, CVPixelBufferGetWidth(picture), CVPixelBufferGetHeight(picture))
+        let part = Picture.part(points, (info[.scaleFactor] as? NSNumber)?.doubleValue, CVPixelBufferGetWidth(picture), CVPixelBufferGetHeight(picture))
         let now = sink.push(picture, sample.presentationTimeStamp.seconds, turn, part: part)
         if now == seen { return }
         seen = now

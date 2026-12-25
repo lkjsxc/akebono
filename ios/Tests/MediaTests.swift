@@ -90,11 +90,11 @@ final class MediaTests: XCTestCase {
     }
 
     func testBarsBesideTheScreenAreCutOnlyWhenTheyMakeSense() {
-        func part(_ rect: CGRect, _ scale: Double) -> CGRect? { Sink.part(rect, scale, 1206, 2622) }
+        func part(_ rect: CGRect, _ scale: Double) -> CGRect? { Picture.part(rect, scale, 1206, 2622) }
         XCTAssertNil(part(CGRect(x: 0, y: 0, width: 402, height: 874), 3)) // Everywhere.
         XCTAssertEqual(part(CGRect(x: 0, y: 344, width: 402, height: 185), 3), CGRect(x: 0, y: 1032, width: 1206, height: 556))
         XCTAssertNil(part(CGRect(x: 0, y: 0, width: 402, height: 874), 1)) // A ninth of it is no screen.
         XCTAssertNil(part(CGRect(x: 0, y: 0, width: 1206, height: 2622), 3)) // Pixels already.
-        XCTAssertNil(Sink.part(nil, nil, 1206, 2622))
+        XCTAssertNil(Picture.part(nil, nil, 1206, 2622))
     }
 }
