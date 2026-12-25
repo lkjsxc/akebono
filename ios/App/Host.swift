@@ -50,13 +50,11 @@ final class Host: ObservableObject, SessionHost {
 
     init() {
         #if DEBUG
-        // For tools/ios.mjs: on, sharing the made-up screen, with a link where the tool finds it.
-        if ProcessInfo.processInfo.environment["AKEBONO_MADE_UP"] != nil {
+        // For tools/ios.mjs: on, sharing the made-up screen, with a link in the file it names.
+        if let file = ProcessInfo.processInfo.environment["AKEBONO_MADE_UP"] {
             turnOn()
             share()
-            let file = URL.documentsDirectory.appending(path: "link")
-            try? FileManager.default.removeItem(at: file)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { try? Data(self.link().utf8).write(to: file) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { try? Data(self.link().utf8).write(to: URL(filePath: file)) }
             return
         }
         #endif

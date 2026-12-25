@@ -25,7 +25,7 @@ func makeScreen(_ source: RTCVideoSource, _ sound: Sound) -> Screen {
     #if DEBUG
     if ProcessInfo.processInfo.environment["AKEBONO_MADE_UP"] != nil { return MadeUpScreen(source, sound) }
     #endif
-    #if canImport(ScreenCaptureKit)
+    #if canImport(ScreenCaptureKit) && !targetEnvironment(macCatalyst)
     return Capture(source, sound)
     #else
     return MadeUpScreen(source, sound)
@@ -73,7 +73,7 @@ final class Sink: @unchecked Sendable {
     }
 }
 
-#if DEBUG || targetEnvironment(simulator)
+#if DEBUG || targetEnvironment(simulator) || targetEnvironment(macCatalyst)
 /// Bars that move by the same step each time, and a tone. It turns on its side after twelve seconds, and back after twelve more.
 final class MadeUpScreen: Screen {
     var pace: Pace { sink.pace }

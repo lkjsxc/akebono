@@ -1,5 +1,5 @@
-// The simulator has no ScreenCaptureKit. There MadeUpScreen stands in.
-#if canImport(ScreenCaptureKit)
+// The simulator has no ScreenCaptureKit, and on a Mac the app runs only for tests. There MadeUpScreen stands in.
+#if canImport(ScreenCaptureKit) && !targetEnvironment(macCatalyst)
 import AVFoundation
 import ScreenCaptureKit
 import WebRTC

@@ -1,21 +1,21 @@
-// The iOS app end to end, on a Mac with the simulator: ios.mjs DEVICE PROFILE OUT. The app runs with AKEBONO_MADE_UP, and tools/relay.mjs on 8080.
-// The simulator has no screen to capture, so a made-up picture stands in for ScreenCaptureKit. Everything after that is the real thing.
-import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+// The iOS app end to end, on a Mac: ios.mjs APP PROFILE OUT, with tools/relay.mjs on 8080. APP is a debug build for Mac Catalyst: the same code, without the
+// simulator, which alone keeps GitHub's three cores busy. A Mac shows no iPhone's screen, so a made-up picture stands in for ScreenCaptureKit.
+// Everything after that is the real thing. SIDE is the picture's longer side, 0 for a whole iPhone's.
+import { spawn } from 'node:child_process';
+import { openSync, readFileSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { launch } from './browser.mjs';
-const [device, profile, out] = process.argv.slice(2), app = 'com.lkjsxc.akebono';
-const simctl = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', env: { ...process.env,
-  SIMCTL_CHILD_AKEBONO_MADE_UP: '1', SIMCTL_CHILD_AKEBONO_ALLOW: '1', SIMCTL_CHILD_AKEBONO_RELAYS: 'ws://localhost:8080', SIMCTL_CHILD_AKEBONO_PAGE: 'http://localhost:8080/?measure' } });
+const [path, profile, out] = process.argv.slice(2), file = resolve(`${out}-link`), log = openSync(`${out}-app.txt`, 'w');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let failed = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${name}  ${JSON.stringify(detail) ?? ''}`); if (!ok) failed++; };
 
-// Small, because GitHub's three cores make, encode, decode and show it all.
-simctl('launch', '--terminate-running-process', device, app, '-side', '1280');
-console.log('launched');
-const folder = simctl('get_app_container', device, app, 'data').trim();
-let link;
-for (let i = 0; i < 120 && !link; i++) { await sleep(500); try { link = readFileSync(`${folder}/Documents/link`, 'utf8'); } catch {} }
+rmSync(file, { force: true });
+const app = spawn(`${path}/Contents/MacOS/akebono`, ['-side', process.env.SIDE ?? '1280'], { stdio: ['ignore', log, log], env: { ...process.env,
+  AKEBONO_MADE_UP: file, AKEBONO_ALLOW: '1', AKEBONO_RELAYS: 'ws://localhost:8080', AKEBONO_PAGE: 'http://localhost:8080/?measure' } });
+app.on('exit', (code, signal) => { if (!ending) check('the app keeps running', false, [code, signal]); });
+let ending = false, link;
+for (let i = 0; i < 60 && !link; i++) { await sleep(500); try { link = readFileSync(file, 'utf8'); } catch {} }
 check('the app gives a link', !!link);
 
 const context = await launch(profile, { viewport: { width: 1100, height: 860 } }), page = context.pages()[0] ?? await context.newPage();
@@ -43,20 +43,16 @@ try {
   check('follows a turned screen', true, await page.evaluate(() => [document.querySelector('#screen').videoWidth, document.querySelector('#screen').videoHeight]));
   check('offers no keys', await page.evaluate(() => ['back', 'home', 'recents', 'keyboard'].every(k => !document.querySelector(`[data-do=${k}]`).offsetParent)));
   await page.screenshot({ path: `${out}-page.png` });
-  simctl('io', device, 'screenshot', `${out}-connected.png`);
   // Without the link: from the pairing alone.
   await page.goto('about:blank'); await page.goto(link.replace(/\.[^.]*$/, ''));
   await live();
   check('comes back without the link', true);
   await page.goto('about:blank'); await sleep(1500);
-  simctl('io', device, 'screenshot', `${out}-after.png`);
 } catch (error) {
   check('runs to the end', false, [String(error).split('\n')[0], await page.textContent('#title').catch(() => '')]);
   await page.screenshot({ path: `${out}-failed.png` }).catch(() => {});
-  simctl('io', device, 'screenshot', `${out}-failed-app.png`);
-  // Not its network chatter: that alone fills the log.
-  writeFileSync(`${out}-failed.txt`, execFileSync('xcrun', ['simctl', 'spawn', device, 'log', 'show', '--last', '2m', '--style', 'compact', '--predicate',
-    'process == "akebono" AND NOT subsystem BEGINSWITH "com.apple.UIKit" AND (messageType >= 16 OR eventMessage CONTAINS "-10" OR eventMessage CONTAINS "Transport")'], { encoding: 'utf8', maxBuffer: 1 << 28 }));
 }
 await Promise.race([context.close(), sleep(3000)]);
+ending = true;
+app.kill();
 process.exit(failed ? 1 : 0);

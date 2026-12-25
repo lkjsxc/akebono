@@ -41,57 +41,49 @@ jobs:
       - run: swift test --scratch-path build/swift
   viewer:
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4
         with: { path: ios/build/packages, key: webrtc-150.7871.10 }
-      - name: Which simulator
-        timeout-minutes: 3
+      - run: sw_vers; (cd .. && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --no-package-lock playwright)
+      - name: The same app for the Mac itself
         run: |
-          sysctl hw.memsize hw.ncpu; xcodebuild -version; xcrun simctl list devices available
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,l in json.load(sys.stdin)["devices"].items() if "iOS-27" in r for d in l if d["name"].startswith("iPhone")))')
-          echo "DEVICE=$device" | tee -a $GITHUB_ENV
-      - name: Build
-        timeout-minutes: 10
-        run: xcodebuild build $BUILD -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -quiet
-      - name: Start the simulator
-        timeout-minutes: 8
-        run: |
-          (while sleep 20; do date +%T; memory_pressure -Q | tail -1; uptime; done) & watch=$!
-          time xcrun simctl boot $DEVICE; time xcrun simctl bootstatus $DEVICE; kill $watch
-      - name: The app and a browser
-        timeout-minutes: 4
-        run: |
-          (cd .. && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --no-package-lock playwright)
-          xcrun simctl install $DEVICE build/derived/Build/Products/Debug-iphonesimulator/akebono.app
-      # A simulator just started keeps every core busy for minutes: 200 threads wait for 3 cores, and nothing measured then says anything of the app.
-      - name: Let the simulator settle
-        timeout-minutes: 9
-        run: |
-          for i in $(seq 16); do
-            load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); echo "LOAD $(date +%T) $load"; [ $load -lt 10 ] && break
-            top -l 2 -n 6 -o cpu -stats command,cpu,time | tail -6; sleep 20
-          done
+          xcodebuild build $BUILD -configuration Debug -destination 'platform=macOS,variant=Mac Catalyst' ARCHS=arm64 SUPPORTS_MACCATALYST=YES \
+            IPHONEOS_DEPLOYMENT_TARGET=26.0 CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual -quiet
       - name: End to end
-        timeout-minutes: 7
+        timeout-minutes: 5
         working-directory: .
         env: { CHROMIUM: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome }
         run: |
-          mkdir out && node tools/relay.mjs 8080 &
+          mkdir out
+          node tools/relay.mjs 8080 &
           sleep 1
-          node tools/ios.mjs $DEVICE profile out/ios
-      - name: The look, in both languages
-        if: always()
-        timeout-minutes: 5
-        working-directory: .
-        run: |
-          for language in en ja; do
-            xcrun simctl terminate $DEVICE com.lkjsxc.akebono || true
-            xcrun simctl launch $DEVICE com.lkjsxc.akebono -AppleLanguages "($language)" -on YES
-            sleep 5
-            xcrun simctl io $DEVICE screenshot out/look-$language.png
-          done
+          node tools/ios.mjs ios/build/derived/Build/Products/Debug-maccatalyst/akebono.app profile out/ios
       - uses: actions/upload-artifact@v5
         if: always()
         with: { name: viewer, path: out, retention-days: 3 }
+  # Pictures of the app, to look at. The simulator keeps every core busy for many minutes after its start, so nothing is measured there.
+  look:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with: { path: ios/build/packages, key: webrtc-150.7871.10 }
+      - run: xcodebuild build $BUILD -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -quiet
+      - name: Pictures
+        timeout-minutes: 18
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,l in json.load(sys.stdin)["devices"].items() if "iOS-27" in r for d in l if d["name"].startswith("iPhone")))')
+          mkdir ../out
+          xcrun simctl boot $device; xcrun simctl bootstatus $device
+          xcrun simctl install $device build/derived/Build/Products/Debug-iphonesimulator/akebono.app
+          for shot in ja:main ja:pair ja:bitrate en:relay en:main; do
+            SIMCTL_CHILD_AKEBONO_SHOW=${shot#*:} xcrun simctl launch --terminate-running-process $device com.lkjsxc.akebono -AppleLanguages "(${shot%:*})" -on YES
+            sleep 12
+            xcrun simctl io $device screenshot ../out/${shot/:/-}.png
+          done
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: look, path: out, retention-days: 3 }

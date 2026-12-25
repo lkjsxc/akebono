@@ -24,6 +24,14 @@ struct MainView: View {
         }
         .background(Color.paper.ignoresSafeArea())
         .ignoresSafeArea(edges: .top)
+        #if DEBUG
+        .task {
+            let show = ProcessInfo.processInfo.environment["AKEBONO_SHOW"]
+            if show == "pair" { pairing = Link(id: host.link()) }
+            if show == "relay" { relaying = true }
+            choosing = Setting.all(host.hardware).first { $0.id == show }
+        }
+        #endif
         .sheet(item: $pairing) { link in
             Sheet(title: t("pair_title"), about: t("pair_text")) {
                 Code(text: link.id).frame(maxWidth: .infinity).padding(.top, 20).accessibilityLabel(t("pair_title"))
