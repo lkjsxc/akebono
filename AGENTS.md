@@ -1,12 +1,14 @@
 # Working on akebono
 
 - `host/` Android app (Kotlin). `host/.../media/` is capture and sound; interface code does not reach into it.
+- `ios/` iOS app (Swift), a port of `host/` without touch, typing and Moonlight. Files have the names of their Kotlin counterparts; keep the two alike. `Capture.swift` is
+  the only part that needs a real device.
 - `web/` viewer, plain modules, no build step, any static host. `relays.js` finds the device, `link.js` is the connection, `app.js` the interface,
   `words.js` all text (English, Japanese).
 - `relay/` Go: an optional TURN relay that people can run themselves. It must never be able to read a session.
 - Both ends build the same strings: `Protocol.kt` and `link.js` what they sign, `Room.kt` and `relays.js` topics and seals, `OwnRelay.kt` and `relay.go`
-  relay passwords. Change them together; the unit tests on each side share vectors.
-- The list of Nostr relays is in `relays.js` and `build.gradle.kts`. Installed apps keep theirs: add at the end, remove late.
+  relay passwords. The iOS app builds all of them too. Change them together; the unit tests on each side share vectors.
+- The list of Nostr relays is in `relays.js`, `build.gradle.kts` and `Relays.swift`. Installed apps keep theirs: add at the end, remove late.
 - Never commit secrets, private addresses or host names. This repository is public.
 - Do not copy GPL code (Sunshine, Moonlight).
 
@@ -39,3 +41,7 @@ one into the same memory. An emulator paints and reads in one queue and so never
 gives the chip work, and `tools/game.mjs` then reports `unread` (0.6: 184 of 950, must be 0) beside `backMs`, the steps back in time that the viewer saw.
 `echo 1 > files/between` makes the software encoder send pictures out of their order. The app must notice, reconnect the viewer and go on with H.264 Baseline.
 Reading the screen with `uiautomator` moves akebono's own page: switch its accessibility service off first. `am force-stop` switches it off too.
+iOS: there is no Mac here with Xcode, so `.github/workflows/ios.yml` builds and tests on pushes to the branch `ios`. Its job `viewer` runs `tools/ios.mjs` with the app built for the
+Mac itself and `MadeUpScreen` in the place of `Capture`; a debug build says each step on stderr (`trace`). The simulator has no ScreenCaptureKit and keeps GitHub's three cores busy for
+more than ten minutes after its start: use it for pictures only (`AKEBONO_SHOW=pair`, `relay` or a setting's name opens that sheet), and never `xcodebuild test`, which froze the machine.
+On iOS a running capture cannot be changed (`updateConfiguration` is not there), and each picture says how it lies (`videoOrientation`).

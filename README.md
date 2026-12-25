@@ -2,6 +2,8 @@
 
 See and control your Android device from a browser, on any network. The Android device is the host. No root.
 
+An iPhone or iPad with iOS 27 can be the host too, to watch only: see [iPhone and iPad](#iphone-and-ipad).
+
 [Watch it](https://youtu.be/kSbgBnJQ3js): a browser in Canada controls an emulator in Japan (42 seconds, no sound).
 
 **Status: early.** Pairing, picture, sound, touch and typing run end to end on an Android 17 emulator. Nothing has been tried on a phone yet, so
@@ -49,6 +51,26 @@ You need a device with Android 11 or newer and a computer with a current Chrome,
 3. Press "Pair a viewer", then "Send link", and open the link on the computer. Press "Allow" on the device.
 
 From then on, <https://lkjsxc.github.io/akebono/> in that browser opens the device whenever it is shared.
+
+## iPhone and iPad
+
+**A test version that has never run on an iPhone or iPad.** It needs iOS or iPadOS 27.
+
+It shares the whole screen and the sound with paired browsers. They can watch, not touch or type: iOS allows no app to do that. Protected video probably
+stays black. iOS asks each time you start sharing. While nothing is shared, viewers reach the device only with akebono open, because iOS stops
+apps in the background.
+
+It is not in the App Store. The release has an `.ipa` without a signature, which you sign with your own free Apple ID through
+[AltStore Classic](https://altstore.io) or [SideStore](https://sidestore.io). Apple lets such an app run for seven days, then it must be refreshed
+there. Neither has been tried with akebono, and both have open reports of failed sign-ins on iOS 27.
+
+1. Install one of the two by its own instructions, and turn on Developer Mode on the device (Settings, Privacy & Security).
+2. Download `akebono-ios-….ipa` from the [releases](https://github.com/lkjsxc/akebono/releases) (marked "Pre-release") and open it with that app.
+3. Open akebono: "Turn on", then "Share the screen", and choose the whole screen. Allow the local network when iOS asks, or a direct connection at home may fail.
+4. "Pair a viewer", then "Send link". Open the link on the computer and press "Allow" on the device.
+
+What has been tested, on a Mac with a made-up picture in place of the screen: pairing, connecting, picture, sound, a turned screen, and connecting again
+without the link, with Chrome. Not tested: capturing the screen itself, other apps in front, speed, heat, battery, and Safari as the viewer.
 
 ## Games on a big screen
 
@@ -125,6 +147,7 @@ What others can see or do:
 - Viewer page: `web/`, no build step. `node --test tools/*.test.mjs`.
 - App: `cd host && gradle :app:testDebugUnitTest :app:assembleDebug`. `-Pakebono.page=` sets the page and `-Pakebono.relays=` the Nostr relays, which must be among
   those in `web/relays.js`. For `:app:assembleRelease`, name your key (alias `akebono`) in `AKEBONO_KEYSTORE` and its password in `AKEBONO_KEYSTORE_PASSWORD`.
+- iOS app: `ios/akebono.xcodeproj` with Xcode 27. `cd ios && swift test` for its tests. `.github/workflows/ios.yml` builds the unsigned `.ipa`.
 - Optional relay: `cd relay && go test ./... && go build`. Settings are the `AKEBONO_*` variables in `relay/main.go`.
 
 Apache-2.0. See `LICENSE` and `NOTICE`.
