@@ -27,3 +27,4 @@ at home. Run it with `-gpu host` and 8 cores, or its own load is what you measur
 Android's software encoder knows H.264 Baseline and Main, not High. Its H.265 encoder stops at 512 pixels: write `H265 H264` into `files/soft`, set
 `wm size 232x512`, and run with `HEADED=1` on a display, because Chromium offers H.265 only with a graphics chip. Other work on the machine doubles the
 encoder's time, so compare versions in turns and look at `uptime` first.
+A narrow direct line: `NARROW=40 SWING=8 LAN=<this machine's address>` before `tools/game.mjs` gives 40 Mbit/s and 8 for 2 of every 6 seconds (`tools/narrow.mjs`).

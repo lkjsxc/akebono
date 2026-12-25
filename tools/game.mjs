@@ -32,6 +32,7 @@ const page = context.pages()[0] ?? await context.newPage();
 const result = { clockRttMs: +clock.rtt.toFixed(1) };
 try {
   await shaped(page);
+  if (process.env.NARROW) await (await import('./narrow.mjs')).narrow(page);
   const opened = performance.now();
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden, null, { timeout: 40000 });

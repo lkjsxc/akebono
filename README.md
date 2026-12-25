@@ -54,9 +54,11 @@ From then on, <https://lkjsxc.github.io/akebono/> in that browser opens the devi
 
 Open the viewer on the computer at the big screen and press the full screen button: only the picture stays. Keep device and computer on the same
 network, the computer by cable if you can; the viewer should say "direct". The picture is then sent at the device's full resolution, up to 60 times a second.
-The bitrate starts at 12 Mbit/s, rises to at most 50 while the picture gains from it, and falls when the network falls behind. Bitrate, resolution, frame
-rate and codec can be set under "Picture" in the app. It is H.265 where the device encodes and the browser decodes it in hardware, and H.264 otherwise. Encoded on a desktop's graphics chip, the
-same scene as below came closer to its source by 3.3 dB with H.265 than with the H.264 Baseline that 0.5 sent (30 Mbit/s, PSNR), and by 0.9 dB with H.264 Main.
+The bitrate starts at 12 Mbit/s, rises to at most 50 while the picture gains from it, and falls when the network falls behind; on mobile data or
+through a relay it stays at 12 or less. Bitrate, resolution, frame rate and codec can be set under "Picture" in the app.
+
+The picture is H.265 where the device encodes and the browser decodes it in hardware, and H.264 otherwise. Encoded on a desktop's graphics chip at
+30 Mbit/s, the scene below came closer to its source by 3.3 dB (PSNR) with H.265 than with the H.264 Baseline that 0.5 sent.
 
 On an Android 17 emulator with a detailed, scrolling scene at 2400 × 1080, browser on the same machine, it took about 85 ms from the device's screen to
 the browser's (seven runs, medians 71 to 90 ms, 24 December 2026). About 40 ms of that is the emulator's software encoder; a phone encodes in hardware, which nobody has measured yet.
