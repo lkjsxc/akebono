@@ -1,7 +1,7 @@
 // The iOS app end to end, on a Mac with the simulator: ios.mjs DEVICE PROFILE OUT. The app runs with AKEBONO_MADE_UP, and tools/relay.mjs on 8080.
 // The simulator has no screen to capture, so a made-up picture stands in for ScreenCaptureKit. Everything after that is the real thing.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { launch } from './browser.mjs';
 const [device, profile, out] = process.argv.slice(2), app = 'com.lkjsxc.akebono';
 const simctl = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', env: { ...process.env,
@@ -51,6 +51,10 @@ try {
 } catch (error) {
   check('runs to the end', false, [String(error).split('\n')[0], await page.textContent('#title').catch(() => '')]);
   await page.screenshot({ path: `${out}-failed.png` }).catch(() => {});
+  simctl('io', device, 'screenshot', `${out}-failed-app.png`);
+  // Not its network chatter: that alone fills the log.
+  writeFileSync(`${out}-failed.txt`, execFileSync('xcrun', ['simctl', 'spawn', device, 'log', 'show', '--last', '2m', '--style', 'compact', '--predicate',
+    'process == "akebono" AND NOT subsystem BEGINSWITH "com.apple.UIKit" AND (messageType >= 16 OR eventMessage CONTAINS "-10" OR eventMessage CONTAINS "Transport")'], { encoding: 'utf8', maxBuffer: 1 << 28 }));
 }
 await Promise.race([context.close(), sleep(3000)]);
 process.exit(failed ? 1 : 0);

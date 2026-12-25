@@ -6,5 +6,11 @@
 	<array>
 		<string>screen-capture</string>
 	</array>
+	<!-- A viewer page and relay on one's own machine, as the tests use. Everything else must be encrypted. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>
