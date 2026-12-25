@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { intervals, hostTiming, splitInput } from '../web/timing.js';
+import { backward, intervals, hostTiming, splitInput } from '../web/timing.js';
 
 test('use interval deltas and the matching packet, frame or jitter count', () => {
   const start = {
@@ -31,4 +31,14 @@ test('estimate one-way input delay from the best complete probe', () => {
   const taps = [{ start: 100, receivedMs: 121 }, { start: 300 }];
   assert.equal(splitInput(taps, [null, { offset: 15, rtt: 20 }, { offset: 19, rtt: 3 }]), 3);
   assert.deepEqual(taps, [{ toHostMs: 2 }, {}]);
+});
+
+test('counts pictures shown after a later one, also where the number starts again', () => {
+  const seen = backward();
+  for (const time of [undefined, 100, 200, 200, 300]) assert.equal(seen(time), 0);
+  assert.equal(seen(250), 1);
+  assert.equal(seen(400), 1);
+  const around = backward();
+  for (const time of [2 ** 32 - 50, 40, 130]) assert.equal(around(time), 0);
+  assert.equal(around(2 ** 32 - 10), 1);
 });

@@ -25,7 +25,7 @@ async function ahead() {
 }
 const scene = (...extra) => adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.GameActivity', ...extra);
 
-scene(); await sleep(2500);
+adb('logcat', '-c'); scene(); await sleep(2500);
 const clock = await ahead();
 const context = await launch(profile, { viewport: { width: 1920, height: 1080 } });
 const page = context.pages()[0] ?? await context.newPage();
@@ -88,6 +88,8 @@ try {
       glassMs: spread(shown.map(f => f.late).filter(l => l > -50 && l < 5000)), touchMs: spread(touches),
       shownPerSecond: +(fresh.length / time).toFixed(1), gapMs: spread(fresh.slice(1).map((f, i) => f.due - fresh[i].due)),
       arrivalGapMs: spread(fresh.slice(1).map((f, i) => (f.came - fresh[i].came) / Math.max(1, f.count - fresh[i].count))), callbacksMissed: shown.at(-1).count - shown[0].count - shown.length + 1,
+      // Pictures that show an earlier moment than the one before them, and by how much. A picture seldom misreads one of its cells: such a step is far larger.
+      backMs: shown.slice(1).map((f, i) => shown[i].stamp - f.stamp).filter(ms => ms > 0 && ms < 1000),
       dropped: after.framesDropped - before.framesDropped,
       gapsOver50: fresh.slice(1).filter((f, i) => f.due - fresh[i].due > 50).length,
       size: `${after.frameWidth}x${after.frameHeight}`, mbps: +((after.bytesReceived - before.bytesReceived) * 8 / time / 1e6).toFixed(1),
@@ -114,6 +116,8 @@ try {
     }
     return all;
   }, +count);
+  // With files/late, how many pictures of the screen were given back before they were read.
+  result.unread = adb('logcat', '-d', '-s', 'akebono').toString().match(/Given back unread: .*/g)?.at(-1);
   await page.screenshot({ path: `${out}.png` });
   await Promise.race([context.close(), sleep(4000)]);
   const wall = Date.now(), base = wall - wall % 2 ** 32;

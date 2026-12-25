@@ -5,6 +5,7 @@ import com.lkjsxc.akebono.media.Ceiling
 import com.lkjsxc.akebono.media.Codecs
 import com.lkjsxc.akebono.media.MediaTiming
 import com.lkjsxc.akebono.media.Quality
+import com.lkjsxc.akebono.media.Reads
 import com.lkjsxc.akebono.media.Speed
 import org.json.JSONArray
 import org.json.JSONObject
@@ -180,7 +181,7 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
         }
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = host.post {
             when (state) {
-                PeerConnection.PeerConnectionState.CONNECTED -> if (!live && !ended) { live = true; since = System.nanoTime(); host.onLive(this@Session) }
+                PeerConnection.PeerConnectionState.CONNECTED -> if (!live && !ended) { live = true; since = System.nanoTime(); Reads.clear(); host.onLive(this@Session) }
                 PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> host.end(this@Session)
                 else -> {}
             }

@@ -42,6 +42,7 @@ import com.lkjsxc.akebono.stream.MoonlightLink
 import com.lkjsxc.akebono.stream.PrivateStore
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 private const val PAPER = 0xFFF4EFE6.toInt()
 private const val INK = 0xFF1F2A44.toInt()
@@ -235,12 +236,16 @@ class MainActivity : Activity() {
         insets
     }
 
-    private fun Dialog.typing() {
-        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    /** [secret] keeps it out of screenshots and brings the keyboard at once. */
+    private fun Dialog.typing(secret: Boolean = true) {
+        if (secret) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         @Suppress("DEPRECATION") // Without it the keyboard's height is not reported.
-        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window?.setSoftInputMode((if (secret) WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE else WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN) or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window?.setDecorFitsSystemWindows(false)
     }
+
+    /** Which numbers may be typed, how a chosen one reads, and what stands behind the field. */
+    private class Exact(val range: IntRange, val named: Int, val unit: Int)
 
     private class Choice(val value: Int, val name: String, val effect: String)
 
@@ -249,27 +254,27 @@ class MainActivity : Activity() {
         val auto = getString(R.string.auto)
         body.addView(text(getString(R.string.picture), 20f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)), space(top = 36))
         body.addView(text(getString(R.string.picture_text), 16f, SOFT), space(top = 6))
-        fun setting(title: Int, about: Int, now: Int, choices: List<Choice>, again: Boolean = false, set: (Int) -> Unit) {
-            val name = (choices.firstOrNull { it.value == now } ?: choices[0]).name
+        fun setting(title: Int, about: Int, now: Int, choices: List<Choice>, exact: Exact? = null, again: Boolean = false, set: (Int) -> Unit) {
+            val name = choices.firstOrNull { it.value == now }?.name ?: exact?.let { getString(it.named, now) } ?: choices[0].name
             body.addView(row(getString(title), name, R.string.change) {
-                choose(title, about, now, choices) { set(it); HostService.send(this, HostService.TUNE) { putExtra("again", again) }; draw() }
+                choose(title, about, now, choices, exact) { set(it); HostService.send(this, HostService.TUNE) { putExtra("again", again) }; draw() }
             })
         }
         setting(R.string.bitrate, R.string.bitrate_text, quality.mbps, listOf(Choice(0, auto, getString(R.string.bitrate_auto))) +
             listOf(5 to R.string.bitrate_5, 10 to R.string.bitrate_10, 20 to R.string.bitrate_20, 35 to R.string.bitrate_35, 50 to R.string.bitrate_50)
-                .map { (n, effect) -> Choice(n, getString(R.string.mbps, n), getString(effect)) }) { quality.mbps = it }
+                .map { (n, effect) -> Choice(n, getString(R.string.mbps, n), getString(effect)) }, Exact(Quality.MBPS, R.string.mbps, R.string.unit_mbps)) { quality.mbps = it }
         val screen = display.mode.let { maxOf(it.physicalWidth, it.physicalHeight) }
         setting(R.string.size, R.string.size_text, quality.side, listOf(Choice(0, auto, getString(R.string.size_auto))) +
             listOf(1920 to R.string.size_1920, 1600 to R.string.size_1600, 1280 to R.string.size_1280).filter { it.first < screen }
-                .map { (n, effect) -> Choice(n, getString(R.string.pixels, n), getString(effect)) }) { quality.side = it }
-        val fast = display.supportedModes.any { it.refreshRate > 100 }
-        setting(R.string.rate, R.string.rate_text, quality.fps, listOfNotNull(60 to R.string.rate_60, 30 to R.string.rate_30, (120 to R.string.rate_120).takeIf { fast })
-            .map { (n, effect) -> Choice(n, getString(R.string.fps, n), getString(effect)) }) { quality.fps = it }
+                .map { (n, effect) -> Choice(n, getString(R.string.pixels, n), getString(effect)) }, Exact(minOf(Quality.LEAST_SIDE, screen)..screen, R.string.pixels, R.string.unit_pixels)) { quality.side = it }
+        val fastest = display.supportedModes.maxOf { it.refreshRate }.roundToInt()
+        setting(R.string.rate, R.string.rate_text, quality.fps, listOfNotNull(60 to R.string.rate_60, 30 to R.string.rate_30, (120 to R.string.rate_120).takeIf { fastest > 100 })
+            .map { (n, effect) -> Choice(n, getString(R.string.fps, n), getString(effect)) }, Exact(Quality.LEAST_FPS..maxOf(60, fastest), R.string.fps, R.string.unit_fps)) { quality.fps = it }
         if (HostService.current?.hardware?.contains("H265") == true) setting(R.string.codec, R.string.codec_text, quality.h264Only,
             listOf(Choice(0, auto, getString(R.string.codec_auto)), Choice(1, "H.264", getString(R.string.codec_h264))), again = true) { quality.h264Only = it }
     }
 
-    private fun choose(title: Int, about: Int, now: Int, choices: List<Choice>, set: (Int) -> Unit) {
+    private fun choose(title: Int, about: Int, now: Int, choices: List<Choice>, exact: Exact?, set: (Int) -> Unit) {
         if (!shown) return
         choosing?.dismiss()
         choosing = sheet {
@@ -288,7 +293,34 @@ class MainActivity : Activity() {
             }, space(top = 4))
             // On a phone held sideways the choices are taller than the screen.
             addView(ScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(12) })
-        }.apply { show() }
+            if (exact != null) addView(exactly(exact, now.takeIf { n -> choices.none { it.value == n } }) { choosing?.dismiss(); set(it) }, space(top = 8))
+            aboveKeyboard()
+        }.apply { typing(secret = false); show() }
+    }
+
+    /** A number of one's own, below the choices. */
+    private fun exactly(exact: Exact, now: Int?, set: (Int) -> Unit) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(16), 0, dp(16), 0)
+        val range = getString(R.string.exact_range, exact.range.first, exact.range.last)
+        val field = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            filters = arrayOf(InputFilter.LengthFilter(4))
+            textSize = 17f
+            setTextColor(INK)
+            setHintTextColor(SOFT)
+            backgroundTintList = ColorStateList.valueOf(INK)
+            hint = range
+            contentDescription = "${getString(R.string.exact)}, $range"
+            now?.let { setText(it.toString()) }
+        }
+        val use = { field.text.toString().toIntOrNull().let { if (it != null && it in exact.range) set(it) else { field.error = range; field.requestFocus() } } }
+        field.setOnEditorActionListener { _, _, _ -> use(); true }
+        addView(text(getString(R.string.exact), 17f, INK))
+        addView(field, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(12); marginEnd = dp(8) })
+        addView(text(getString(exact.unit), 17f, INK))
+        addView(link(R.string.exact_use) { use() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(20) })
     }
 
     private fun drawRelay() {

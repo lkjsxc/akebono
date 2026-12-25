@@ -73,6 +73,12 @@
     <string name="picture_text">ブラウザーで見るときの設定です。変更はすぐに反映されます。Moonlight では、Moonlight のアプリで設定します。</string>
     <string name="auto">自動</string>
     <string name="change">変更</string>
+    <string name="exact">数値</string>
+    <string name="exact_use">適用</string>
+    <string name="exact_range">%1$d～%2$d</string>
+    <string name="unit_mbps">Mbps</string>
+    <string name="unit_pixels">ピクセル</string>
+    <string name="unit_fps">fps</string>
     <string name="mbps">最大 %1$d Mbps</string>
     <string name="pixels">%1$d ピクセル</string>
     <string name="fps">%1$d fps</string>

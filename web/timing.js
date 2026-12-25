@@ -28,12 +28,18 @@ export async function viewerTiming(pc) {
     if (row.type !== 'inbound-rtp' || row.kind !== 'video') continue;
     const { decoderImplementation, powerEfficientDecoder, framesDecoded, framesDropped, freezeCount,
       totalFreezesDuration, jitterBufferDelay, jitterBufferEmittedCount, jitterBufferTargetDelay,
-      totalDecodeTime, totalProcessingDelay, packetsReceived, packetsLost, nackCount, pliCount } = row;
+      totalDecodeTime, totalProcessingDelay, packetsReceived, packetsLost, nackCount, pliCount, keyFramesDecoded } = row;
     return { codec: stats.get(row.codecId)?.mimeType, decoderImplementation, powerEfficientDecoder,
       framesDecoded, framesDropped, freezeCount, totalFreezesDuration, jitterBufferDelay,
       jitterBufferEmittedCount, jitterBufferTargetDelay, totalDecodeTime, totalProcessingDelay,
-      packetsReceived, packetsLost, nackCount, pliCount };
+      packetsReceived, packetsLost, nackCount, pliCount, keyFramesDecoded };
   }
+}
+
+// Counts pictures that are older than the one shown before them, by the time the device gave them. The number itself starts again after 2^32.
+export function backward() {
+  let last, back = 0;
+  return time => { if (time !== undefined) { if (last !== undefined && (time - last) >>> 0 > 2 ** 31) back++; last = time; } return back; };
 }
 
 // These are means over all frames/packets in the interval, including recovery.

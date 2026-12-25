@@ -21,11 +21,13 @@ class Speed {
     private val qp = mutableListOf<Double>()
     private var perSecond = 0.0
     private var viewer: JSONObject? = null
+    /** The encoder sent pictures out of their order. */
+    var disorder = false
 
     /** What the viewer measured on its side. It comes from outside, so only these numbers and short words are kept. */
     fun seen(said: JSONObject) {
         val kept = JSONObject()
-        for (key in listOf("frames", "dropped", "freezes", "lost", "bufferMs", "decodeMs", "perSecond", "hardware")) {
+        for (key in listOf("frames", "dropped", "freezes", "lost", "bufferMs", "decodeMs", "perSecond", "hardware", "keys", "back")) {
             said.opt(key)?.let { if (it is Boolean || (it is Number && it.toDouble().isFinite())) kept.put(key, it) }
         }
         said.optString("decoder").filter { it.isLetterOrDigit() || it in " .()-_" }.take(60).let { if (it.isNotEmpty()) kept.put("decoder", it) }
@@ -59,7 +61,8 @@ class Speed {
             .put("encodeMs", tenth(median(encode))).put("encodeWorstMs", tenth(encode.max()))
             .put("roundTripMs", middle(roundTrip)).put("relayed", end.relayed)
             .put("kind", end.kind).put("limitedBy", end.limit)
-            .put("mbps", middle(rate)).put("sendWaitMs", middle(wait)).put("qp", middle(qp)).put("viewer", viewer)
+            .put("mbps", middle(rate)).put("sendWaitMs", middle(wait)).put("qp", middle(qp)).put("viewer", viewer).put("disorder", disorder)
+            .put("readMs", Reads.summary()?.first?.let(::tenth)).put("readWorstMs", Reads.summary()?.second?.let(::tenth))
     }
 
     private fun median(values: List<Double>) = values.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }

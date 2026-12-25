@@ -15,4 +15,11 @@ class Quality(context: Context) {
         operator fun getValue(owner: Any?, property: kotlin.reflect.KProperty<*>) = saved.getInt(key, usual)
         operator fun setValue(owner: Any?, property: kotlin.reflect.KProperty<*>, value: Int) = saved.edit().putInt(key, value).apply()
     }
+
+    companion object {
+        /** What may be typed. More than this no browser link has use for, and less shows nothing. */
+        val MBPS = 1..150
+        const val LEAST_SIDE = 320
+        const val LEAST_FPS = 5
+    }
 }

@@ -73,6 +73,12 @@
     <string name="picture_text">For viewers in a browser. Changes apply at once. Moonlight sets these in its own app.</string>
     <string name="auto">Automatic</string>
     <string name="change">Change</string>
+    <string name="exact">Exact</string>
+    <string name="exact_use">Use</string>
+    <string name="exact_range">%1$d to %2$d</string>
+    <string name="unit_mbps">Mbps</string>
+    <string name="unit_pixels">pixels</string>
+    <string name="unit_fps">fps</string>
     <string name="mbps">Up to %1$d Mbps</string>
     <string name="pixels">%1$d pixels</string>
     <string name="fps">%1$d fps</string>

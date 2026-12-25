@@ -49,6 +49,7 @@ class SurfaceSink(share: EglBase.Context, surface: Surface, private val width: I
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         frames.drawFrame(frame, drawer, null, (width - w) / 2, (height - h) / 2, w, h)
         egl.swapBuffers(frame.timestampNs)
+        GLES20.glFinish() // As for WebRTC's encoder: the frame may be painted over once it is released.
     }
 
     /** Returns once nothing draws into the surface any more, so that its encoder may go. Remove it from the source first. */

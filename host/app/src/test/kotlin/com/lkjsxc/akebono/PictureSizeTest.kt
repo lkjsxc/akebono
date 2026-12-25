@@ -20,4 +20,9 @@ class PictureSizeTest {
         assertEquals(1280 to 576, PictureSize.of(2400, 1080) { _, _ -> false })
         assertEquals(1024 to 600, PictureSize.of(1024, 600) { _, _ -> false })
     }
+
+    @Test fun `a typed size, and a smaller one when the encoder does not keep up`() {
+        assertEquals(1000 to 450, PictureSize.of(2400, 1080, 1000) { _, _ -> true })
+        assertEquals(1600 to 720, PictureSize.of(2400, 1080, 1702) { x, _ -> x <= 1600 })
+    }
 }

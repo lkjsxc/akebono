@@ -1,5 +1,5 @@
 // The connection to one host: proves both keys, then opens WebRTC. No interface here.
-import { viewerTiming } from './timing.js';
+import { backward, viewerTiming } from './timing.js';
 import { hear, openRoom, roomOf, say as tell } from './relays.js';
 const text = new TextEncoder();
 export const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -65,6 +65,7 @@ export class Link extends EventTarget {
     this.relayOnly = relayOnly;
     this.stream = new MediaStream();
     this.done = false;
+    this.shown = backward();
     this.start().catch(() => this.close('failed'));
   }
 
@@ -203,7 +204,7 @@ export class Link extends EventTarget {
       const v = await viewerTiming(this.pc).catch(() => null);
       if (!v?.framesDecoded) continue;
       const mean = (total, count) => count ? Math.round(10000 * total / count) / 10 : undefined;
-      this.act.send(JSON.stringify({ k: 'seen', frames: v.framesDecoded, dropped: v.framesDropped, freezes: v.freezeCount, lost: v.packetsLost,
+      this.act.send(JSON.stringify({ k: 'seen', frames: v.framesDecoded, dropped: v.framesDropped, freezes: v.freezeCount, lost: v.packetsLost, keys: v.keyFramesDecoded, back: this.shown(),
         bufferMs: mean(v.jitterBufferDelay, v.jitterBufferEmittedCount), decodeMs: mean(v.totalDecodeTime, v.framesDecoded),
         perSecond: Math.round(v.framesDecoded / ((performance.now() - began) / 1000)), decoder: v.decoderImplementation, hardware: v.powerEfficientDecoder }));
     }

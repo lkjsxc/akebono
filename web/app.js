@@ -73,6 +73,7 @@ function connect(host, secret) {
     video.srcObject = mine.stream;
     video.play().catch(() => {});
     unstick(mine);
+    watch(mine);
     if (matchMedia('(pointer: fine)').matches) keys.focus({ preventScroll: true });
     notice();
   });
@@ -91,6 +92,11 @@ function connect(host, secret) {
     if (reason === 'failed' && attempt < 2) { attempt++; door('connecting', .3, cancel); retry = setTimeout(() => connect(host, secret), 500); return; }
     if (reason in words) door(reason, .05, { action: reason === 'failed' ? words.again : words.all, run: reason === 'failed' ? () => connect(host, secret) : list });
   });
+}
+
+function watch(mine) {
+  if (link !== mine || mine.done) return;
+  video.requestVideoFrameCallback?.((_, frame) => { mine.shown(frame.rtpTimestamp); watch(mine); });
 }
 
 // WebKit on Linux never starts a video attached before its first frame, though it decodes it. Attached again, it starts. Attaching late everywhere

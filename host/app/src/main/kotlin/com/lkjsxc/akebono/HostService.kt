@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import com.lkjsxc.akebono.media.Codecs
+import com.lkjsxc.akebono.media.Late
 import com.lkjsxc.akebono.media.PlaybackSound
 import com.lkjsxc.akebono.media.Quality
 import com.lkjsxc.akebono.media.ScreenSource
@@ -105,6 +106,11 @@ class HostService : Service(), Relays.Listener, Session.Host {
         val file = java.io.File(filesDir, "soft")
         if (BuildConfig.DEBUG && file.exists()) file.readText().split(Regex("\\s+")).filter { it.isNotEmpty() }.ifEmpty { listOf("H264") } else emptyList()
     }
+    /** The same for a graphics chip that is busy with a game (how much, see Late), and for an encoder that sends
+     * pictures out of their order (how many between two others). */
+    private fun test(name: String) = java.io.File(filesDir, name).takeIf { BuildConfig.DEBUG && it.exists() }?.readText()?.trim()?.toIntOrNull() ?: 0
+    /** An encoder has sent pictures out of their order. From then on, until akebono is turned off, only what cannot do that. */
+    @Volatile private var plain = false
     override val metered get() = soft.isEmpty() && getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
     private lateinit var observer: org.webrtc.CapturerObserver
     internal var projection: MediaProjection? = null
@@ -140,7 +146,9 @@ class HostService : Service(), Relays.Listener, Session.Host {
         adm.setAudioRecordEnabled(false)
         hardware = soft.ifEmpty { HardwareVideoEncoderFactory(egl.eglBaseContext, true, true).supportedCodecs.map { it.name }.distinct() }
         factory = PeerConnectionFactory.builder().setAudioDeviceModule(adm)
-            .setVideoEncoderFactory(promptEncoders(egl.eglBaseContext, soft))
+            .setVideoEncoderFactory(promptEncoders(egl.eglBaseContext, soft, test("late").takeIf { it > 0 }?.let(::Late), test("between"), { plain }) {
+                main.post { straighten() }
+            })
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
         // Not as a screencast: WebRTC then sends no faster than the picture's average rate, and packets wait in the phone (59 ms instead of 9).
         val source = factory.createVideoSource(false)
@@ -171,6 +179,15 @@ class HostService : Service(), Relays.Listener, Session.Host {
             sessions.values.filter { it.live }.forEach { it.measure() }
             main.postDelayed(this, 1000)
         }
+    }
+
+    /** H.264 Baseline has no pictures that refer to later ones; H.265 has no such kind. The viewers come back by themselves. */
+    private fun straighten() {
+        if (plain) return
+        android.util.Log.w("akebono", "The encoder changes the order of pictures")
+        plain = true
+        hardware = hardware - "H265"
+        sessions.values.filter { it.live }.forEach { it.speed.disorder = true; end(it) }
     }
 
     private fun keepSpeed(session: Session) {
