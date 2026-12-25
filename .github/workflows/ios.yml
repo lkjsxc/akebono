@@ -81,12 +81,3 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with: { name: viewer, path: out, retention-days: 3 }
-  # For writing Capture.swift only.
-  headers:
-    runs-on: xcode-27
-    timeout-minutes: 5
-    steps:
-      - run: cp -R $(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks/ScreenCaptureKit.framework/Headers $RUNNER_TEMP/headers
-        working-directory: /
-      - uses: actions/upload-artifact@v5
-        with: { name: headers, path: "${{ runner.temp }}/headers", retention-days: 1 }

@@ -285,7 +285,6 @@ final class Host: ObservableObject, SessionHost {
     /// The settings changed. `again` for what is agreed on at the start: the viewer comes back by itself.
     func tune(again: Bool) {
         objectWillChange.send()
-        screen?.resize()
         for session in sessions where session.live { if again { end(session) } else { session.tune() } }
     }
 
@@ -295,6 +294,7 @@ final class Host: ObservableObject, SessionHost {
         result["name"] = session.name
         // What the person chose: "limitedBy" says "bandwidth" for a low bitrate of their own too.
         result["settings"] = "mbps \(Quality.mbps), side \(Quality.side), fps \(Quality.fps), h264 only \(Quality.h264Only), wait \(Quality.hold)"
+        result["screen"] = screen?.about
         Speed.keep(result)
     }
 

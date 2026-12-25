@@ -13,8 +13,7 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
     private let hearing = DispatchQueue(label: "akebono.sound", qos: .userInteractive)
     private var stream: SCStream?
     private var done: ((ScreenResult) -> Void)?
-    /// The screen's shape as asked for last: wider than high or not.
-    private var wide = false
+    private(set) var about = ""
 
     init(_ source: RTCVideoSource, _ sound: Sound) { sink = Sink(source); self.sound = sound }
 
@@ -37,7 +36,6 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
     }
 
     func again() { sink.again() }
-    func resize() { if let stream { stream.updateConfiguration(configuration()) { _ in } } }
 
     private func finish(_ result: ScreenResult) {
         let say = done
@@ -49,14 +47,14 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
         SCContentSharingPicker.shared.isActive = false
     }
 
+    /// iOS lets none of this change while the stream runs. A smaller size chosen meanwhile is made by `Sink`, a larger one has to wait for the next time.
     private func configuration() -> SCStreamConfiguration {
-        let screen = UIScreen.main.nativeBounds.size, long = max(screen.width, screen.height), short = min(screen.width, screen.height)
-        let scale = Quality.side > 0 ? min(1, CGFloat(Quality.side) / long) : 1
-        // Even sides, as encoders ask.
-        let sides = [long, short].map { Int(($0 * scale / 2).rounded()) * 2 }
+        let screen = UIScreen.main.nativeBounds.size // Upright, however the device is held.
+        let scale = Quality.side > 0 ? min(1, CGFloat(Quality.side) / max(screen.width, screen.height)) : 1
+        let even = { (side: CGFloat) in Int((side * scale / 2).rounded()) * 2 } // As encoders ask.
         let configuration = SCStreamConfiguration()
-        configuration.width = wide ? sides[0] : sides[1]
-        configuration.height = wide ? sides[1] : sides[0]
+        configuration.width = even(screen.width)
+        configuration.height = even(screen.height)
         configuration.capturesAudio = true
         return configuration
     }
@@ -64,8 +62,6 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
     private func begin(_ filter: SCContentFilter) {
         leavePicker()
         if stream != nil { return }
-        let bounds = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.effectiveGeometry.interfaceOrientation
-        wide = bounds?.isLandscape ?? false
         let stream = SCStream(filter: filter, configuration: configuration(), delegate: self)
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sink.queue)
@@ -95,8 +91,29 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         if type == .audio { return sound.push(sample) }
         guard type == .screen, sample.isValid, let picture = sample.imageBuffer else { return }
-        sink.push(RTCCVPixelBuffer(pixelBuffer: picture), sample.presentationTimeStamp.seconds)
-        let now = CGSize(width: CVPixelBufferGetWidth(picture), height: CVPixelBufferGetHeight(picture))
-        DispatchQueue.main.async { if self.stream === stream, now != self.size { self.size = now; self.onChange() } }
+        let rows = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]], info = rows?.first ?? [:]
+        let way = (info[.videoOrientation] as? NSNumber).flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
+        let turn: RTCVideoRotation = switch way { case .right, .rightMirrored: ._90; case .down, .downMirrored: ._180; case .left, .leftMirrored: ._270; default: ._0 }
+        let part = Self.part(info, CVPixelBufferGetWidth(picture), CVPixelBufferGetHeight(picture))
+        let now = sink.push(picture, sample.presentationTimeStamp.seconds, turn, part: part)
+        if now == seen { return }
+        seen = now
+        let code = CVPixelBufferGetPixelFormatType(picture), letters = String([24, 16, 8, 0].map { Character(UnicodeScalar(UInt8(truncatingIfNeeded: code >> $0))) })
+        let about = "\(letters) \(CVPixelBufferGetWidth(picture))x\(CVPixelBufferGetHeight(picture)), way \(way.rawValue), content \(info[.contentRect] ?? "-"), scale \(info[.scaleFactor] ?? "-"), content scale \(info[.contentScale] ?? "-")"
+        DispatchQueue.main.async { if self.stream === stream { self.about = about; self.size = now; self.onChange() } }
+    }
+    /// The size of the last picture. On the sink's queue.
+    private var seen = CGSize.zero
+
+    /// Where the screen is in the picture, if there are bars beside it. Apple gives it in points. A screen that was fitted in touches two opposite edges,
+    /// so whatever does not is a misunderstanding, and then the whole picture is better than a wrong part.
+    static func part(_ info: [SCStreamFrameInfo: Any], _ width: Int, _ height: Int) -> CGRect? {
+        guard let row = info[.contentRect] as? NSDictionary, let points = CGRect(dictionaryRepresentation: row), let scale = (info[.scaleFactor] as? NSNumber)?.doubleValue else { return nil }
+        let even = { (side: CGFloat) in (side * scale / 2).rounded() * 2 }
+        let rect = CGRect(x: even(points.minX), y: even(points.minY), width: even(points.width), height: even(points.height))
+        let whole = CGRect(x: 0, y: 0, width: width, height: height)
+        guard rect.width > 0, rect.height > 0, whole.contains(rect), rect.width >= whole.width - 4 || rect.height >= whole.height - 4,
+              rect.width < whole.width - 4 || rect.height < whole.height - 4 else { return nil }
+        return rect
     }
 }

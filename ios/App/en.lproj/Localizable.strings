@@ -67,7 +67,7 @@
 "bitrate_35" = "Sharper in fast games. Best with the computer on a cable. Up to 16 GB an hour.";
 "bitrate_50" = "Sharpest. Only for a very good network. Up to 22 GB an hour.";
 "size" = "Resolution";
-"size_text" = "The longer side of the picture. Fewer pixels are quicker to encode and need less data.";
+"size_text" = "The longer side of the picture. Fewer pixels are quicker to encode and need less data. While you share, a larger one waits until you share again.";
 "size_1920" = "Slightly softer on a large screen.";
 "size_1600" = "Softer. Less delay on slower devices.";
 "size_1280" = "Soft, but the lightest.";

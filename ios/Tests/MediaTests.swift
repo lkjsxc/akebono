@@ -1,3 +1,4 @@
+import ScreenCaptureKit
 import XCTest
 @testable import akebono
 
@@ -87,5 +88,14 @@ final class MediaTests: XCTestCase {
         XCTAssertEqual(viewer.text("decoder"), "FFmpeg b")
         XCTAssertEqual(Set(result.filter { $0.key.hasPrefix("perSecond") }.compactMap { $0.value as? String }), ["120/9/100", "60/17/2 48/21/14"])
         XCTAssertTrue(JSONSerialization.isValidJSONObject(result))
+    }
+
+    func testBarsBesideTheScreenAreCutOnlyWhenTheyMakeSense() {
+        func part(_ rect: CGRect, _ scale: Double) -> CGRect? { Capture.part([.contentRect: rect.dictionaryRepresentation, .scaleFactor: scale], 1206, 2622) }
+        XCTAssertNil(part(CGRect(x: 0, y: 0, width: 402, height: 874), 3)) // Everywhere.
+        XCTAssertEqual(part(CGRect(x: 0, y: 344, width: 402, height: 185), 3), CGRect(x: 0, y: 1032, width: 1206, height: 556))
+        XCTAssertNil(part(CGRect(x: 0, y: 0, width: 402, height: 874), 1)) // A ninth of it is no screen.
+        XCTAssertNil(part(CGRect(x: 0, y: 0, width: 1206, height: 2622), 3)) // Pixels already.
+        XCTAssertNil(Capture.part([:], 1206, 2622))
     }
 }

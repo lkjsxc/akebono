@@ -17,8 +17,8 @@ protocol Screen: AnyObject {
     func stop()
     /// Sends the last picture once more: a still screen sends none, and a new viewer needs one.
     func again()
-    /// The person chose another size.
-    func resize()
+    /// What the system hands over, in a few words, for "Copy all measurements".
+    var about: String { get }
 }
 
 func makeScreen(_ source: RTCVideoSource, _ sound: Sound) -> Screen {
@@ -33,7 +33,7 @@ final class Sink: @unchecked Sendable {
     let queue = DispatchQueue(label: "akebono.screen", qos: .userInteractive)
     let pace = Pace()
     private let source: RTCVideoSource, capturer: RTCVideoCapturer
-    private var last: RTCCVPixelBuffer?, stamp: Int64 = 0
+    private var last: (RTCCVPixelBuffer, RTCVideoRotation)?, stamp: Int64 = 0
     private(set) var active = false
 
     init(_ source: RTCVideoSource) { self.source = source; capturer = RTCVideoCapturer(delegate: source) }
@@ -41,19 +41,31 @@ final class Sink: @unchecked Sendable {
     func set(active: Bool) { queue.async { self.active = active } }
     func clear() { queue.async { self.last = nil } }
 
-    /// On the queue. `seconds` is when the screen showed it, by the clock that CACurrentMediaTime reads.
-    func push(_ picture: RTCCVPixelBuffer, _ seconds: Double) {
+    /// On the queue. `seconds` is when the screen showed it, by the clock that CACurrentMediaTime reads; `turn` is how far a viewer must turn it
+    /// clockwise, and `part` where in it the screen is, if not everywhere. Gives the size that viewers see.
+    func push(_ picture: CVPixelBuffer, _ seconds: Double, _ turn: RTCVideoRotation, part: CGRect? = nil) -> CGSize {
         pace.one(seconds)
-        last = picture
-        if active { send(picture, seconds) }
+        let whole = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(picture), height: CVPixelBufferGetHeight(picture))
+        // Others go to the encoder as they are: WebRTC can cut and scale only these.
+        let able = RTCCVPixelBuffer.supportedPixelFormats().contains(NSNumber(value: CVPixelBufferGetPixelFormatType(picture)))
+        let cut = able ? part ?? whole : whole, long = max(cut.width, cut.height)
+        let scale = able && Quality.side > 0 ? min(1, CGFloat(Quality.side) / long) : 1
+        let even = { (side: CGFloat) in Int32((side * scale / 2).rounded()) * 2 }
+        let buffer = cut == whole && scale == 1 ? RTCCVPixelBuffer(pixelBuffer: picture)
+            : RTCCVPixelBuffer(pixelBuffer: picture, adaptedWidth: even(cut.width), adaptedHeight: even(cut.height),
+                cropWidth: Int32(cut.width), cropHeight: Int32(cut.height), cropX: Int32(cut.minX), cropY: Int32(cut.minY))
+        last = (buffer, turn)
+        if active { send(buffer, turn, seconds) }
+        let size = CGSize(width: Int(buffer.width), height: Int(buffer.height))
+        return turn == ._90 || turn == ._270 ? CGSize(width: size.height, height: size.width) : size
     }
 
-    func again() { queue.async { if self.active, let last = self.last { self.send(last, CACurrentMediaTime()) } } }
+    func again() { queue.async { if self.active, let (last, turn) = self.last { self.send(last, turn, CACurrentMediaTime()) } } }
 
-    private func send(_ picture: RTCCVPixelBuffer, _ seconds: Double) {
+    private func send(_ picture: RTCCVPixelBuffer, _ turn: RTCVideoRotation, _ seconds: Double) {
         // Never back in time: a repeated picture may have been stamped after one still on its way.
         stamp = max(stamp + 1, Int64(seconds * 1e9))
-        source.capturer(capturer, didCapture: RTCVideoFrame(buffer: picture, rotation: ._0, timeStampNs: stamp))
+        source.capturer(capturer, didCapture: RTCVideoFrame(buffer: picture, rotation: turn, timeStampNs: stamp))
     }
 }
 
@@ -66,7 +78,7 @@ final class MadeUpScreen: Screen {
     var onChange: () -> Void = {}
     private let sink: Sink, sound: Sound
     private var timer: DispatchSourceTimer?
-    private var pool: CVPixelBufferPool?, made = CGSize.zero, count = 0
+    private var pool: CVPixelBufferPool?, count = 0
 
     init(_ source: RTCVideoSource, _ sound: Sound) { sink = Sink(source); self.sound = sound }
 
@@ -80,18 +92,14 @@ final class MadeUpScreen: Screen {
     }
     func stop() { timer?.cancel(); timer = nil; sink.clear() }
     func again() { sink.again() }
-    func resize() {}
+    let about = "made up"
 
     private func draw() {
-        let wide = count / 720 % 2 == 1, long = Quality.side > 0 ? min(Quality.side, 2622) : 2622, short = long * 1206 / 2622 / 2 * 2
-        let now = wide ? CGSize(width: long, height: short) : CGSize(width: short, height: long)
-        if now != made {
-            made = now
+        let wide = count / 720 % 2 == 1, now = CGSize(width: 1206, height: 2622)
+        if pool == nil {
             let kind = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelBufferWidthKey: Int(now.width), kCVPixelBufferHeightKey: Int(now.height),
                 kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as [CFString: Any]
-            pool = nil
             CVPixelBufferPoolCreate(nil, nil, kind as CFDictionary, &pool)
-            DispatchQueue.main.async { self.size = now; self.onChange() }
         }
         var made: CVPixelBuffer?
         guard let pool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made) == kCVReturnSuccess, let picture = made else { return }
@@ -102,7 +110,9 @@ final class MadeUpScreen: Screen {
             for y in 0..<rows { memset(base + y * row, plane == 0 ? Int32((y + count * 8) / 40 % 2 == 0 ? 60 : 200) : Int32(110 + y * 30 / rows), row) }
         }
         CVPixelBufferUnlockBaseAddress(picture, [])
-        sink.push(RTCCVPixelBuffer(pixelBuffer: picture), CACurrentMediaTime())
+        // As iOS does it: the picture keeps its shape, and says that it lies on its side.
+        let seen = sink.push(picture, CACurrentMediaTime(), wide ? ._90 : ._0)
+        DispatchQueue.main.async { if seen != self.size { self.size = seen; self.onChange() } }
 
         let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
         if let tone = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 800) {
