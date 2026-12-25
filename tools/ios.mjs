@@ -10,15 +10,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let failed = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'pass' : 'FAIL'}  ${name}  ${JSON.stringify(detail) ?? ''}`); if (!ok) failed++; };
 
-simctl('launch', '--terminate-running-process', device, app);
+// Small, because GitHub's three cores make, encode, decode and show it all.
+simctl('launch', '--terminate-running-process', device, app, '-side', '1280');
+console.log('launched');
 const folder = simctl('get_app_container', device, app, 'data').trim();
 let link;
-for (let i = 0; i < 40 && !link; i++) { await sleep(500); try { link = readFileSync(`${folder}/Documents/link`, 'utf8'); } catch {} }
+for (let i = 0; i < 120 && !link; i++) { await sleep(500); try { link = readFileSync(`${folder}/Documents/link`, 'utf8'); } catch {} }
 check('the app gives a link', !!link);
 
 const context = await launch(profile, { viewport: { width: 1100, height: 860 } }), page = context.pages()[0] ?? await context.newPage();
 page.on('pageerror', e => check('no error in the page', false, String(e)));
-const live = () => page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden, null, { timeout: 30000 });
+const live = () => page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden, null, { timeout: 60000 });
 // Pictures and what the browser says of them, over some seconds.
 const watch = ms => page.evaluate(async ms => {
   const read = async () => { const o = {}; (await window.link().pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp') o[s.kind] = s; if (s.type === 'codec') (o.codecs ??= {})[s.id] = s.mimeType; }); return o; };
@@ -37,7 +39,7 @@ try {
   check('none goes back in time', !seen.back, seen.back);
   check('sound arrives', seen.soundPackets > 100, seen.sound);
   const [w, h] = seen.size;
-  await page.waitForFunction(w => { const v = document.querySelector('#screen'); return v.videoWidth > v.videoHeight !== w; }, w > h, { timeout: 15000 });
+  await page.waitForFunction(w => { const v = document.querySelector('#screen'); return v.videoWidth > v.videoHeight !== w; }, w > h, { timeout: 30000 });
   check('follows a turned screen', true, await page.evaluate(() => [document.querySelector('#screen').videoWidth, document.querySelector('#screen').videoHeight]));
   check('offers no keys', await page.evaluate(() => ['back', 'home', 'recents', 'keyboard'].every(k => !document.querySelector(`[data-do=${k}]`).offsetParent)));
   await page.screenshot({ path: `${out}-page.png` });

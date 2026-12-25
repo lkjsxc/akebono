@@ -3,7 +3,7 @@ import WebRTC
 
 /// What the person set for the picture. Zero means automatic.
 enum Quality {
-    private static func get(_ key: String, _ usual: Int) -> Int { UserDefaults.standard.object(forKey: key) as? Int ?? usual }
+    private static func get(_ key: String, _ usual: Int) -> Int { UserDefaults.standard.object(forKey: key) == nil ? usual : UserDefaults.standard.integer(forKey: key) }
     static var mbps: Int { get { get("mbps", 0) } set { UserDefaults.standard.set(newValue, forKey: "mbps") } }
     /// The longer side in pixels.
     static var side: Int { get { get("side", 0) } set { UserDefaults.standard.set(newValue, forKey: "side") } }

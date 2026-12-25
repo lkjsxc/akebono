@@ -41,7 +41,7 @@ jobs:
       - run: swift test --scratch-path build/swift
   viewer:
     runs-on: xcode-27
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4
@@ -65,8 +65,16 @@ jobs:
         run: |
           (cd .. && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --no-package-lock playwright)
           xcrun simctl install $DEVICE build/derived/Build/Products/Debug-iphonesimulator/akebono.app
+      # A simulator just started keeps every core busy for minutes: 200 threads wait for 3 cores, and nothing measured then says anything of the app.
+      - name: Let the simulator settle
+        timeout-minutes: 9
+        run: |
+          for i in $(seq 16); do
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); echo "LOAD $(date +%T) $load"; [ $load -lt 10 ] && break
+            top -l 2 -n 6 -o cpu -stats command,cpu,time | tail -6; sleep 20
+          done
       - name: End to end
-        timeout-minutes: 4
+        timeout-minutes: 7
         working-directory: .
         env: { CHROMIUM: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome }
         run: |
@@ -75,7 +83,7 @@ jobs:
           node tools/ios.mjs $DEVICE profile out/ios
       - name: The look, in both languages
         if: always()
-        timeout-minutes: 4
+        timeout-minutes: 5
         working-directory: .
         run: |
           for language in en ja; do
@@ -84,7 +92,6 @@ jobs:
             sleep 5
             xcrun simctl io $DEVICE screenshot out/look-$language.png
           done
-          xcrun simctl spawn $DEVICE log show --last 3m --style compact --predicate 'process == "akebono"' | tail -300 > out/log.txt
       - uses: actions/upload-artifact@v5
         if: always()
         with: { name: viewer, path: out, retention-days: 3 }
