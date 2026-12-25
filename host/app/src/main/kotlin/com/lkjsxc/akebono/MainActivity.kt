@@ -312,6 +312,7 @@ class MainActivity : Activity() {
             setHintTextColor(SOFT)
             backgroundTintList = ColorStateList.valueOf(INK)
             hint = range
+            setSelectAllOnFocus(true) // Typing replaces the number that is there.
             contentDescription = "${getString(R.string.exact)}, $range"
             now?.let { setText(it.toString()) }
         }
