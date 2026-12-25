@@ -77,7 +77,7 @@ function connect(host, secret) {
     if (matchMedia('(pointer: fine)').matches) keys.focus({ preventScroll: true });
     notice();
   });
-  on('state', next => { state = next; if (next.name) remember(host, { name: String(next.name).slice(0, 40), relays: Array.isArray(next.relays) ? next.relays.map(String) : [] }); if (!mine.lost) notice(); });
+  on('state', next => { state = next; $('stage').classList.toggle('watch', !!next.watch); if (next.name) remember(host, { name: String(next.name).slice(0, 40), relays: Array.isArray(next.relays) ? next.relays.map(String) : [] }); if (!mine.lost) notice(); });
   on('lost', () => notice(words.lost));
   on('closed', reason => {
     if (reason === 'left') return list();
@@ -124,11 +124,11 @@ async function meet(host, secret) {
 }
 
 function notice(message) {
-  const say = message ?? (!state.k ? '' : !state.sharing ? words.asleep : !state.control ? words.viewOnly : state.own ? words.own : '');
+  const say = message ?? (!state.k ? '' : !state.sharing ? (state.watch ? words.watchAsleep : words.asleep) : state.watch ? words.watchOnly : !state.control ? words.viewOnly : state.own ? words.own : '');
   $('notice').textContent = say;
   $('notice').hidden = !say;
   video.style.opacity = state.k && !state.sharing ? 0 : 1;
-  if (say === words.viewOnly) setTimeout(() => { if ($('notice').textContent === say) $('notice').hidden = true; }, 6000);
+  if (say === words.viewOnly || say === words.watchOnly) setTimeout(() => { if ($('notice').textContent === say) $('notice').hidden = true; }, 6000);
 }
 
 // Pointer -------------------------------------------------------------------
@@ -148,6 +148,7 @@ let finger = 0;
 
 glass.addEventListener('pointerdown', event => {
   event.preventDefault();
+  if (state.watch) return;
   if (event.pointerType === 'mouse' && event.button === 2) return link.send({ k: 'go', to: 'back' });
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   if (event.pointerType === 'mouse') keys.focus({ preventScroll: true });
@@ -174,6 +175,7 @@ glass.addEventListener('contextmenu', event => event.preventDefault());
 let wheel;
 glass.addEventListener('wheel', event => {
   event.preventDefault();
+  if (state.watch) return;
   const unit = event.deltaMode === 1 ? 24 : 1, box = video.getBoundingClientRect();
   if (!wheel) {
     const p = place(event);
@@ -194,7 +196,7 @@ glass.addEventListener('wheel', event => {
 const special = { Enter: 66, Backspace: 67, Tab: 61, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Delete: 112, Home: 122, End: 123, PageUp: 92, PageDown: 93 };
 keys.addEventListener('keydown', event => {
   // Safari sends the Enter that accepts composed text after the composition has ended, marked only by this code.
-  if (event.isComposing || event.keyCode === 229) return;
+  if (state.watch || event.isComposing || event.keyCode === 229) return;
   const command = event.ctrlKey || event.metaKey;
   let code = special[event.key];
   // Paste is left to the browser: it brings this device's clipboard as text.

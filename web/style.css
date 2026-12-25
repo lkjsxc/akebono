@@ -42,6 +42,8 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
 #dock svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #dock [aria-pressed=true] .off, #dock [aria-pressed=false] .on { display: none; }
 #dock [aria-pressed=false][data-do=sound] { color: #f0907f; }
+/* A device that can only be watched has no use for keys. */
+#stage.watch :is([data-do=back], [data-do=home], [data-do=recents], [data-do=keyboard], #dock hr) { display: none; }
 #delay { margin-top: 14px; text-align: center; font-size: 12px; line-height: 1.4; color: #8e97b0; font-variant-numeric: tabular-nums; white-space: pre-line; }
 #keys { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; font-size: 16px; }
 

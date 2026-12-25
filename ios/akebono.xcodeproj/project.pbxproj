@@ -83,6 +83,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = akebono;
 				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "akebono shows this screen to the browsers you have paired.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "akebono sends the picture straight to viewers in the same network.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -101,6 +102,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = akebono;
 				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "akebono shows this screen to the browsers you have paired.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "akebono sends the picture straight to viewers in the same network.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
