@@ -1,4 +1,4 @@
-# Builds the iOS app: its tests in the simulator, then an unsigned .ipa. Whoever installs it signs it with their own Apple ID (AltStore, SideStore).
+# Builds the iOS app: an unsigned .ipa, and beside it the tests in the simulator. Whoever installs it signs it with their own Apple ID (AltStore, SideStore).
 # Only standard runners: those are free for a public repository, the -xlarge ones are not.
 name: ios
 on:
@@ -11,30 +11,45 @@ permissions:
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
+defaults:
+  run: { shell: bash, working-directory: ios }
+env:
+  BUILD: -project akebono.xcodeproj -scheme akebono -derivedDataPath build/derived -clonedSourcePackagesDirPath build/packages
 jobs:
-  build:
+  ipa:
     runs-on: xcode-27
-    timeout-minutes: 45
-    defaults:
-      run: { working-directory: ios }
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - run: xcodebuild -version && xcrun simctl list devices available | grep -A8 'iOS 27'
-        shell: bash
       # WebRTC is a download of 687 MB.
       - uses: actions/cache@v4
-        with: { path: ios/build/packages, key: "webrtc-150.7871.10" }
-      - name: App without a signature
+        with: { path: ios/build/packages, key: webrtc-150.7871.10 }
+      - run: xcodebuild build $BUILD -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Package
         run: |
-          xcodebuild build -project akebono.xcodeproj -scheme akebono -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath build/derived -clonedSourcePackagesDirPath build/packages CODE_SIGNING_ALLOWED=NO -quiet
           mkdir -p build/Payload && cp -R build/derived/Build/Products/Release-iphoneos/akebono.app build/Payload/
-          test -f build/Payload/akebono.app/NOTICE && test -f build/Payload/akebono.app/LICENSE && test -f build/Payload/akebono.app/WEBRTC.md
+          for notice in NOTICE LICENSE WEBRTC.md; do test -f build/Payload/akebono.app/$notice; done
           (cd build && zip -qry akebono-unsigned.ipa Payload) && ls -l build/*.ipa
           plutil -p build/Payload/akebono.app/Info.plist
       - uses: actions/upload-artifact@v5
         with: { name: ipa, path: ios/build/akebono-unsigned.ipa, retention-days: 7 }
-      - name: Tests
-        run: |
+  tests:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with: { path: ios/build/packages, key: webrtc-150.7871.10 }
+      - run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,l in json.load(sys.stdin)["devices"].items() if "iOS-27" in r for d in l if d["name"].startswith("iPhone")))')
-          xcodebuild test -project akebono.xcodeproj -scheme akebono -destination "id=$device" -derivedDataPath build/derived -clonedSourcePackagesDirPath build/packages -quiet
+          xcrun simctl boot $device &
+          xcodebuild test $BUILD -destination "id=$device" -quiet
+  # For writing Capture.swift only.
+  headers:
+    runs-on: xcode-27
+    timeout-minutes: 5
+    steps:
+      - run: cp -R $(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks/ScreenCaptureKit.framework/Headers $RUNNER_TEMP/headers
+        working-directory: /
+      - uses: actions/upload-artifact@v5
+        with: { name: headers, path: "${{ runner.temp }}/headers", retention-days: 1 }
