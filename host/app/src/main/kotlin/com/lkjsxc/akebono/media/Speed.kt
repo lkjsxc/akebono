@@ -23,23 +23,37 @@ class Speed {
     private var viewer: JSONObject? = null
     /** The encoder sent pictures out of their order. */
     var disorder = false
+    /** Second by second, the last two minutes: from the screen and sent, and shown by the viewer. */
+    private val seconds = ArrayDeque<String>()
+    private val shown = ArrayDeque<String>()
+
+    private fun ArrayDeque<String>.keep(one: String) { addLast(one); if (size > 120) removeFirst() }
 
     /** What the viewer measured on its side. It comes from outside, so only these numbers and short words are kept. */
     fun seen(said: JSONObject) {
         val kept = JSONObject()
-        for (key in listOf("frames", "dropped", "freezes", "lost", "bufferMs", "decodeMs", "perSecond", "hardware", "keys", "back")) {
+        for (key in listOf("frames", "dropped", "freezes", "lost", "bufferMs", "decodeMs", "perSecond", "hardware", "keys", "back", "delayMs")) {
             said.opt(key)?.let { if (it is Boolean || (it is Number && it.toDouble().isFinite())) kept.put(key, it) }
         }
         said.optString("decoder").filter { it.isLetterOrDigit() || it in " .()-_" }.take(60).let { if (it.isNotEmpty()) kept.put("decoder", it) }
         viewer = kept
+        // Each is pictures, mean and spread of the time between them.
+        val each = said.optJSONArray("each") ?: return
+        for (i in 0 until minOf(each.length(), 10)) {
+            val row = each.optJSONArray(i) ?: continue
+            val numbers = (0 until 3).map { row.optDouble(it) }
+            if (numbers.all { it.isFinite() }) shown.keep(numbers.joinToString("/") { Math.round(it).toString() })
+        }
     }
 
-    fun add(next: Reading) {
+    /** [captured] is how the pictures came from the screen since the last time, see [Pace]. */
+    fun add(next: Reading, captured: String = "") {
         // A changed encoder starts its own totals.
         val before = last?.takeIf { it.encoder == next.encoder && it.frames <= next.frames }
         val frames = next.frames - (before?.frames ?: 0)
         if (frames > 0) encode += (next.encodeSeconds - (before?.encodeSeconds ?: 0.0)) * 1000 / frames
         if (before != null) {
+            if (captured.isNotEmpty()) seconds.keep("$captured/$frames")
             val seconds = next.atSeconds - before.atSeconds
             if (frames > 0 && seconds > 0) rate += (next.bytes - before.bytes) * 8 / seconds / 1e6
             if (frames > 0) qp += (next.qp - before.qp).toDouble() / frames
@@ -63,6 +77,8 @@ class Speed {
             .put("kind", end.kind).put("limitedBy", end.limit)
             .put("mbps", middle(rate)).put("sendWaitMs", middle(wait)).put("qp", middle(qp)).put("viewer", viewer).put("disorder", disorder)
             .put("readMs", Reads.summary()?.first?.let(::tenth)).put("readWorstMs", Reads.summary()?.second?.let(::tenth))
+            .put("perSecond: pictures from the screen/longest gap ms/pictures encoded", seconds.joinToString(" "))
+            .put("perSecond at the viewer: pictures shown/mean gap ms/spread of the gaps ms", shown.joinToString(" "))
     }
 
     private fun median(values: List<Double>) = values.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }

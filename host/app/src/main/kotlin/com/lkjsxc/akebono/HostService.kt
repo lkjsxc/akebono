@@ -176,7 +176,8 @@ class HostService : Service(), Relays.Listener, Session.Host {
 
     private val measure = object : Runnable {
         override fun run() {
-            sessions.values.filter { it.live }.forEach { it.measure() }
+            val captured = screen?.pace?.take() ?: ""
+            sessions.values.filter { it.live }.forEach { it.measure(captured) }
             main.postDelayed(this, 1000)
         }
     }
@@ -193,7 +194,9 @@ class HostService : Service(), Relays.Listener, Session.Host {
     private fun keepSpeed(session: Session) {
         val result = session.speed.result() ?: return
         val prefs = getSharedPreferences("speed", MODE_PRIVATE)
-        result.put("at", System.currentTimeMillis()).put("viewer", session.name)
+        result.put("at", System.currentTimeMillis()).put("name", session.name)
+            // What the person chose: "limitedBy" says "bandwidth" for a low bitrate of their own too.
+            .put("settings", "mbps ${quality.mbps}, side ${quality.side}, fps ${quality.fps}, h264 only ${quality.h264Only}")
         prefs.edit().putString("list", Speed.keep(JSONArray(prefs.getString("list", "[]")), result).toString()).apply()
     }
 

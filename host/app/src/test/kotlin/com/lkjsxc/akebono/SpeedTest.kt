@@ -32,6 +32,13 @@ class SpeedTest {
         assertEquals("FFmpeg b", viewer.getString("decoder"))
     }
 
+    @Test fun everySecondIsKeptOnBothSides() {
+        val speed = Speed().apply { add(reading(100, 0.5)); add(reading(160, 0.8), "120/9"); add(reading(219, 1.1), "118/25") }
+        speed.seen(JSONObject("""{"each":[[60,17,2],[59,17,"x"],"y",[48,21,14]]}"""))
+        val lines = speed.result()!!.let { r -> r.keys().asSequence().filter { it.startsWith("perSecond") }.map(r::getString).toSet() }
+        assertEquals(setOf("120/9/60 118/25/59", "60/17/2 48/21/14"), lines)
+    }
+
     @Test fun nothingSentIsNoResult() {
         assertNull(Speed().result())
         assertNull(Speed().apply { add(reading(0, 0.0)) }.result())

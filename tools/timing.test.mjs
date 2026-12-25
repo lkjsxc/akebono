@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backward, intervals, hostTiming, splitInput } from '../web/timing.js';
+import { backward, lateness, pace, intervals, hostTiming, splitInput } from '../web/timing.js';
 
 test('use interval deltas and the matching packet, frame or jitter count', () => {
   const start = {
@@ -41,4 +41,23 @@ test('counts pictures shown after a later one, also where the number starts agai
   const around = backward();
   for (const time of [2 ** 32 - 50, 40, 130]) assert.equal(around(time), 0);
   assert.equal(around(2 ** 32 - 10), 1);
+});
+
+test('says how evenly pictures came', () => {
+  const at = gaps => ({ framesDecoded: gaps.length, totalInterFrameDelay: gaps.reduce((a, b) => a + b, 0), totalSquaredInterFrameDelay: gaps.reduce((a, b) => a + b * b, 0) });
+  const even = Array(60).fill(1 / 60), uneven = [...even, ...Array(30).fill([.008, .026]).flat()];
+  assert.deepEqual(pace(at([]), at(even)), [60, 17, 0]);
+  assert.deepEqual(pace(at(even), at(uneven)), [60, 17, 9]);
+  assert.deepEqual(pace(at(even), at(even)), [0, 0, 0]);
+  assert.deepEqual(pace({ framesDecoded: 1 }, { framesDecoded: 61 }), [60, 0, 0]);
+});
+
+test('gives the delay from screen to screen across two clocks, and none where the browser does not know', () => {
+  const late = lateness();
+  assert.equal(late({ at: 1000, playing: NaN, apart: NaN }, 10), undefined);
+  // The device's clock is 400 ms behind, and its messages take 5 ms, now and then more.
+  assert.equal(late({ at: 5000, playing: 4520, apart: 405 + 30 }, 10), 50);
+  assert.equal(late({ at: 6000, playing: 5520, apart: 405 }, 10), 80);
+  assert.equal(late({ at: 7000, playing: 6500, apart: 405 + 60 }, 10), 100);
+  assert.equal(late(), 100);
 });

@@ -21,13 +21,17 @@ Behind a TLS proxy the picture relay sees every client as loopback; Firefox refu
 Delay: open `DelayActivity` with adb, then `view.mjs URL PROFILE OUT measure 60`.
 Press akebono's own buttons with `tools/press`, Android's with `tools/tap`: its `uiautomator dump` suspends accessibility services for a moment,
 which changes akebono's screen and stops its touch input. Viewers cannot touch or type while `MainActivity` is in front: press Home first.
+Judder: `tools/pace.mjs URL PROFILE` with `GameActivity` in front reads no pixels, which would itself delay pictures. Runs differ widely: compare in turns, twice.
 Games: `tools/game.mjs URL PROFILE OUT` shows a detailed moving scene (`GameActivity`) and reports delay, frames, size, bitrate and quality against the source.
 An emulator has no hardware encoder: `adb shell run-as com.lkjsxc.akebono touch files/soft` puts Android's software one in its place and treats the network as one
 at home. Run it with `-gpu host` and 8 cores, or its own load is what you measure; at full size the software encoder alone takes about 40 ms.
 Android's software encoder knows H.264 Baseline and Main, not High. Its H.265 encoder stops at 512 pixels: write `H265 H264` into `files/soft`, set
 `wm size 232x512`, and run with `HEADED=1` on a display, because Chromium offers H.265 only with a graphics chip. Other work on the machine doubles the
 encoder's time, so compare versions in turns and look at `uptime` first.
-A narrow direct line: `NARROW=40 SWING=8 LAN=<this machine's address>` before `tools/game.mjs` gives 40 Mbit/s and 8 for 2 of every 6 seconds (`tools/narrow.mjs`).
+At full size the software encoder hides how even pictures are: `wm size 540x1200` and `wm density 210`. For a screen of 120 Hz start the emulator with
+`-no-snapshot -vsync-rate 120` and set `peak_refresh_rate` and `min_refresh_rate` (`settings put system`) to 120.
+A narrow direct line: `NARROW=40 SWING=8 LAN=<this machine's address>` before `tools/game.mjs` gives 40 Mbit/s and 8 for 2 of every 6 seconds (`tools/narrow.mjs`);
+`HOLD=25` stops it for up to 25 ms, two or three times a second, as Wi-Fi does.
 A picture of the screen may be given back only after the graphics chip has read it (`Settled` in `PromptEncoders.kt`, `SurfaceSink`): Android paints the next
 one into the same memory. An emulator paints and reads in one queue and so never shows the damage. It shows the early return: `echo 2 > files/late` (with `run-as`)
 gives the chip work, and `tools/game.mjs` then reports `unread` (0.6: 184 of 950, must be 0) beside `backMs`, the steps back in time that the viewer saw.

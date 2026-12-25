@@ -377,7 +377,7 @@ class MainActivity : Activity() {
         body.addView(text(getString(R.string.speed), 20f, INK, Typeface.create("sans-serif-medium", Typeface.NORMAL)), space(top = 36))
         body.addView(text(lines.filter { it.isNotEmpty() }.joinToString("\n"), 16f, SOFT).apply { setLineSpacing(0f, 1.2f) }, space(top = 6))
         body.addView(link(R.string.speed_copy) {
-            val about = JSONObject().put("device", "${Build.MANUFACTURER} ${Build.MODEL}").put("android", Build.VERSION.RELEASE).put("connections", list)
+            val about = JSONObject().put("device", "${Build.MANUFACTURER} ${Build.MODEL}").put("android", Build.VERSION.RELEASE).put("akebono", BuildConfig.VERSION_NAME).put("connections", list)
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("akebono", about.toString(1)))
         })
     }

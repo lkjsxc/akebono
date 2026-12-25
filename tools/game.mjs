@@ -90,6 +90,10 @@ try {
       arrivalGapMs: spread(fresh.slice(1).map((f, i) => (f.came - fresh[i].came) / Math.max(1, f.count - fresh[i].count))), callbacksMissed: shown.at(-1).count - shown[0].count - shown.length + 1,
       // Pictures that show an earlier moment than the one before them, and by how much. A picture seldom misreads one of its cells: such a step is far larger.
       backMs: shown.slice(1).map((f, i) => shown[i].stamp - f.stamp).filter(ms => ms > 0 && ms < 1000),
+      // How far the time between two pictures as shown is from the time between them on the device.
+      unevenMs: spread(fresh.slice(1).map((f, i) => Math.abs((f.stamp - fresh[i].stamp) - (f.due - fresh[i].due)))),
+      // What the page itself says of the delay, to hold against glassMs.
+      saidMs: window.link().late(),
       dropped: after.framesDropped - before.framesDropped,
       gapsOver50: fresh.slice(1).filter((f, i) => f.due - fresh[i].due > 50).length,
       size: `${after.frameWidth}x${after.frameHeight}`, mbps: +((after.bytesReceived - before.bytesReceived) * 8 / time / 1e6).toFixed(1),

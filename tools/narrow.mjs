@@ -1,4 +1,5 @@
 // A narrow direct line: the browser announces this socket instead of its own; the device's packets go on at NARROW Mbit/s, with a 250 ms buffer.
+// HOLD: like Wi-Fi in use, nothing passes for up to that many ms, two or three times a second.
 // LAN is this machine's own address, where the browser listens. For game.mjs with an emulator on the same machine.
 import dgram from 'node:dgram';
 export async function narrow(page) {
@@ -6,6 +7,8 @@ export async function narrow(page) {
   const swing = +(process.env.SWING ?? process.env.NARROW);
   const speed = () => (performance.now() % 6000 < 2000 ? swing : +process.env.NARROW) * 1e6 / 8, front = dgram.createSocket('udp4');
   const count = { passed: 0, dropped: 0, bytes: 0, waits: [] }; let browser, device, free = 0, held = 0;
+  const hold = +(process.env.HOLD ?? 0);
+  if (hold) (function stall() { free = Math.max(free, performance.now() + Math.random() * hold); setTimeout(stall, 200 + Math.random() * 400).unref(); })();
   front.on('message', (data, from) => {
     if (browser && from.port === browser.port) { if (device) front.send(data, device.port, device.address); return; }
     device = from; if (!browser) return;

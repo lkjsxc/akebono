@@ -254,8 +254,9 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
 
     val speed = Speed()
 
-    fun measure() {
-        connection?.getStats { stats -> Speed.reading(stats)?.let { host.post { if (live) { speed.add(it); hurry(it); allow(it) } } } }
+    /** [captured] is how the pictures came from the screen in the last second. */
+    fun measure(captured: String = "") {
+        connection?.getStats { stats -> Speed.reading(stats)?.let { host.post { if (live) { speed.add(it, captured); hurry(it); allow(it) } } } }
     }
 
     private var since = 0L

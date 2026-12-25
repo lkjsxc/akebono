@@ -61,7 +61,7 @@ function connect(host, secret) {
   history.replaceState(null, '', `${location.pathname}${location.search}#${host}`);
   const cancel = { action: words.cancel, quiet: true, run: () => link.close('left') };
   if ($('stage').hidden && !attempt) door('connecting', .3, cancel);
-  const mine = link = new Link(host, secret, { relayOnly: query.get('path') === 'relay' });
+  const mine = link = new Link(host, secret, { relayOnly: query.get('path') === 'relay', hold: Math.min(500, Math.max(0, +query.get('hold') || 0)) });
   const on = (type, run) => mine.addEventListener(type, event => { if (link === mine) run(event.detail); });
   on('wait', () => door('wait', .55, cancel));
   on('paired', room => { if (room) remember(host, { room }); });
@@ -245,7 +245,9 @@ addEventListener('blur', () => { held.clear(); link?.live && link.send({ k: 'x' 
 setInterval(async () => {
   if (!link?.live || document.hidden) return;
   const path = await link.path();
-  if (path) $('delay').textContent = `${Math.round(path.rtt)} ms\n${path.relayed ? words.relay : words.direct}`;
+  // From capture to picture where the browser can tell. The round trip alone is a small part of what a person feels.
+  const late = link.late();
+  if (path) $('delay').textContent = `${late === undefined ? `${words.trip}\n${Math.round(path.rtt)}` : `${words.late}\n${late}`} ms\n${path.relayed ? words.relay : words.direct}`;
 }, 2000);
 
 if (query.has('measure')) import('./measure.js').then(m => { window.measure = (n, gap) => m.measure(link, video, n, gap); window.hear = () => m.hear(link); window.link = () => link; });

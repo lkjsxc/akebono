@@ -28,11 +28,14 @@ export async function viewerTiming(pc) {
     if (row.type !== 'inbound-rtp' || row.kind !== 'video') continue;
     const { decoderImplementation, powerEfficientDecoder, framesDecoded, framesDropped, freezeCount,
       totalFreezesDuration, jitterBufferDelay, jitterBufferEmittedCount, jitterBufferTargetDelay,
-      totalDecodeTime, totalProcessingDelay, packetsReceived, packetsLost, nackCount, pliCount, keyFramesDecoded } = row;
-    return { codec: stats.get(row.codecId)?.mimeType, decoderImplementation, powerEfficientDecoder,
+      totalDecodeTime, totalProcessingDelay, packetsReceived, packetsLost, nackCount, pliCount, keyFramesDecoded, totalInterFrameDelay, totalSquaredInterFrameDelay } = row;
+    const told = stats.get(row.remoteId);
+    // The moment played is counted from 1900.
+    return { at: row.timestamp, playing: row.estimatedPlayoutTimestamp - 2208988800000, apart: told?.timestamp - told?.remoteTimestamp,
+      codec: stats.get(row.codecId)?.mimeType, decoderImplementation, powerEfficientDecoder,
       framesDecoded, framesDropped, freezeCount, totalFreezesDuration, jitterBufferDelay,
       jitterBufferEmittedCount, jitterBufferTargetDelay, totalDecodeTime, totalProcessingDelay,
-      packetsReceived, packetsLost, nackCount, pliCount, keyFramesDecoded };
+      packetsReceived, packetsLost, nackCount, pliCount, keyFramesDecoded, totalInterFrameDelay, totalSquaredInterFrameDelay };
   }
 }
 
@@ -40,6 +43,31 @@ export async function viewerTiming(pc) {
 export function backward() {
   let last, back = 0;
   return time => { if (time !== undefined) { if (last !== undefined && (time - last) >>> 0 > 2 ** 31) back++; last = time; } return back; };
+}
+
+// How evenly pictures were ready between two readings: how many, the mean time between them, and its spread (standard deviation), in ms.
+export function pace(start, end) {
+  const count = end.framesDecoded - start.framesDecoded, time = end.totalInterFrameDelay - start.totalInterFrameDelay;
+  if (!(count > 0) || !(time >= 0)) return [Math.max(0, count) || 0, 0, 0];
+  const mean = time / count, spread = Math.sqrt(Math.max(0, (end.totalSquaredInterFrameDelay - start.totalSquaredInterFrameDelay) / count - mean * mean));
+  return [count, Math.round(1000 * mean), Math.round(1000 * spread)];
+}
+
+// The time from a picture's capture on the device until it is decoded here, once a second. What a person sees comes 10 to 20 ms later still, which
+// drawing takes at both ends (tools/game.mjs, saidMs beside glassMs). The device says now and then what its clock shows, and the browser which
+// moment of that clock it plays. The quickest of these messages in the last half minute tells the two clocks apart, but for its own way here: half a
+// round trip. Without them there is no answer: some browsers do not say, and none does in the first second or two.
+export function lateness() {
+  const apart = [];
+  let late;
+  return (row, trip) => {
+    if (row && Number.isFinite(row.playing) && Number.isFinite(row.apart) && Number.isFinite(trip)) {
+      apart.push(row.apart); if (apart.length > 30) apart.shift();
+      const ms = row.at - row.playing - Math.min(...apart) + trip / 2;
+      late = ms >= 0 && ms < 10000 ? Math.round(ms) : undefined;
+    }
+    return late;
+  };
 }
 
 // These are means over all frames/packets in the interval, including recovery.

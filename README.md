@@ -61,6 +61,12 @@ first three also as exact numbers.
 The picture is H.265 where the device encodes and the browser decodes it in hardware, and H.264 otherwise. Encoded on a desktop's graphics chip at
 30 Mbit/s, the scene below came closer to its source by 3.3 dB (PSNR) with H.265 than with the H.264 Baseline that 0.5 sent.
 
+The viewer shows each picture the moment it comes. If motion looks uneven, open the viewer as <https://lkjsxc.github.io/akebono/?hold=40>: it then keeps
+pictures for about 40 ms and shows them on the beat on which they were taken (Chromium browsers, such as Chrome and Edge). On an emulator at 60 pictures a
+second, with the encoder slowed down on purpose, that took pictures more than 12 ms off the beat from 26 to 31 in 100 down to 8 to 17, for about 48 ms more delay.
+The number beside the picture is the delay from capture to decoded picture; browsers that cannot tell show the round trip instead. "Copy all measurements"
+under "Last connection" in the app says for each second how evenly pictures were taken, sent and shown.
+
 On an Android 17 emulator with a detailed, scrolling scene at 2400 × 1080, browser on the same machine, it took about 85 ms from the device's screen to
 the browser's (seven runs, medians 71 to 90 ms, 24 December 2026). About 40 ms of that is the emulator's software encoder; a phone encodes in hardware, which nobody has measured yet.
 

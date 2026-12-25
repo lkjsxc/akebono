@@ -20,7 +20,7 @@ const en = {
   viewOnly: 'You can watch but not touch. Turn on akebono in Accessibility settings on the device.',
   own: 'Connected. For safety, akebono’s own screens cannot be used from here. Press Home to go on.',
   back: 'Back', home: 'Home', recents: 'Recents', keyboard: 'Keyboard', sound: 'Sound', full: 'Full screen', leave: 'Leave',
-  direct: 'direct', relay: 'relayed',
+  late: 'delay', trip: 'round trip', direct: 'direct', relay: 'relayed',
 };
 const ja = {
   startTitle: '手もとのAndroidを、どこからでも',
@@ -44,7 +44,7 @@ const ja = {
   viewOnly: '見るだけの状態です。操作するには、端末のユーザー補助の設定で akebono をオンにしてください。',
   own: '接続しました。安全のため、akebono 自体の画面はここから操作できません。「ホーム」を押すと続けられます。',
   back: '戻る', home: 'ホーム', recents: '履歴', keyboard: 'キーボード', sound: '音', full: '全画面', leave: '終了',
-  direct: '直接', relay: '中継',
+  late: '遅延', trip: '往復', direct: '直接', relay: '中継',
 };
 const japanese = navigator.language.startsWith('ja');
 document.documentElement.lang = japanese ? 'ja' : 'en';

@@ -1,5 +1,5 @@
 // The connection to one host: proves both keys, then opens WebRTC. No interface here.
-import { backward, viewerTiming } from './timing.js';
+import { backward, lateness, pace, viewerTiming } from './timing.js';
 import { hear, openRoom, roomOf, say as tell } from './relays.js';
 const text = new TextEncoder();
 export const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -58,14 +58,16 @@ function deviceName() {
 
 /** Events: wait, paired with the room to keep if there is a new one, live, state, lost, and closed with a reason. */
 export class Link extends EventTarget {
-  constructor(host, secret, { relayOnly = false } = {}) {
+  constructor(host, secret, { relayOnly = false, hold = 0 } = {}) {
     super();
     this.host = host;
     this.secret = secret;
     this.relayOnly = relayOnly;
+    this.hold = hold;
     this.stream = new MediaStream();
     this.done = false;
     this.shown = backward();
+    this.late = lateness();
     this.start().catch(() => this.close('failed'));
   }
 
@@ -158,8 +160,8 @@ export class Link extends EventTarget {
       if (candidate?.candidate) send({ k: 'ice', c: candidate.toJSON() });
     };
     pc.ontrack = ({ track, receiver }) => {
-      // Show each frame as soon as it can be decoded.
-      if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 0;
+      // Show each frame as soon as it can be decoded, or keep it for as long as asked, to show it on its beat.
+      if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = this.hold;
       this.stream.addTrack(track);
     };
     pc.onconnectionstatechange = () => {
@@ -169,6 +171,8 @@ export class Link extends EventTarget {
       if (pc.connectionState === 'failed') this.close(this.live ? 'lost' : 'failed');
     };
     const picture = pc.addTransceiver('video', { direction: 'recvonly' });
+    // The device asks browsers to show each picture at once, and that would win over the time asked for here. So then do not hear it.
+    if (this.hold) picture.setHeaderExtensionsToNegotiate?.(picture.getHeaderExtensionsToNegotiate().map(e => e.uri.endsWith('/playout-delay') ? { ...e, direction: 'stopped' } : e));
     if (sessionStorage.plain) picture.setCodecPreferences?.(RTCRtpReceiver.getCapabilities('video').codecs.filter(c => c.mimeType !== 'video/H265'));
     pc.addTransceiver('audio', { direction: 'recvonly' });
     this.order = 0;
@@ -198,13 +202,18 @@ export class Link extends EventTarget {
   // The device keeps what this end measured beside its own, for "Copy all measurements". It says nothing of what the picture shows.
   async report() {
     const began = performance.now();
+    let before, each = [];
     while (!this.done) {
-      await new Promise(resolve => setTimeout(resolve, 5000));
-      if (this.act?.readyState !== 'open') continue;
+      await new Promise(resolve => setTimeout(resolve, 1000));
       const v = await viewerTiming(this.pc).catch(() => null);
       if (!v?.framesDecoded) continue;
+      this.late(v, (await this.path().catch(() => null))?.rtt);
+      if (before) each.push(pace(before, v));
+      before = v;
+      if (each.length < 5 || this.act?.readyState !== 'open') continue;
       const mean = (total, count) => count ? Math.round(10000 * total / count) / 10 : undefined;
       this.act.send(JSON.stringify({ k: 'seen', frames: v.framesDecoded, dropped: v.framesDropped, freezes: v.freezeCount, lost: v.packetsLost, keys: v.keyFramesDecoded, back: this.shown(),
+        delayMs: this.late(), each: each.splice(0).slice(-10),
         bufferMs: mean(v.jitterBufferDelay, v.jitterBufferEmittedCount), decodeMs: mean(v.totalDecodeTime, v.framesDecoded),
         perSecond: Math.round(v.framesDecoded / ((performance.now() - began) / 1000)), decoder: v.decoderImplementation, hardware: v.powerEfficientDecoder }));
     }
