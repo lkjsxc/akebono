@@ -281,7 +281,8 @@ extension Speed.Reading {
         guard let video = rows.values.first(where: { $0.type == "outbound-rtp" && $0.values["kind"] as? String == "video" })?.values else { return nil }
         func number(_ key: String) -> Double { (video[key] as? NSNumber)?.doubleValue ?? 0 }
         func row(_ id: NSObject?) -> [String: NSObject]? { (id as? String).flatMap { rows[$0]?.values } }
-        let pair = row(rows.values.first { $0.type == "transport" }?.values["selectedCandidatePairId"])
+        let way = rows.values.first { $0.type == "transport" }?.values["selectedCandidatePairId"]
+        let pair = row(way)
         let kinds = ["localCandidateId", "remoteCandidateId"].map { row(pair?[$0])?["candidateType"] as? String }
         let codec = row(video["codecId"])
         let format = codec?["sdpFmtpLine"] as? String ?? ""
@@ -291,6 +292,6 @@ extension Speed.Reading {
             roundTripMs: (pair?["currentRoundTripTime"] as? NSNumber).map { $0.doubleValue * 1000 }, relayed: kinds.contains("relay"),
             kind: format.firstMatch(of: /profile-level-id=(\w+)/).map { String($0.1) }, limit: video["qualityLimitationReason"] as? String,
             bytes: Int(number("bytesSent")), packets: Int(number("packetsSent")), waitSeconds: number("totalPacketSendDelay"), qp: Int(number("qpSum")),
-            atSeconds: report.timestamp_us / 1e6)
+            atSeconds: report.timestamp_us / 1e6, way: way as? String)
     }
 }

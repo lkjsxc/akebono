@@ -15,6 +15,7 @@ struct Ceiling {
     private var quickest = Double.infinity, lastTrip = 0.0, slow = 0
     private var lost = 0, newlyLost = 0, sinceSeen = 0
     private var jammed = -9.0, hold = 0.0, began = Double.infinity
+    private var way: String?
 
     init(_ chosen: Int = 0) { self.chosen = chosen; mbps = chosen > 0 ? Double(chosen) : Self.start }
 
@@ -26,6 +27,8 @@ struct Ceiling {
         let previous = last.flatMap { $0.encoder == now.encoder && $0.frames <= now.frames && $0.packets <= now.packets ? $0 : nil }
         last = now
         if now.frames > 0 { began = min(began, now.atSeconds) }
+        // Another way has a round trip of its own. Measured against the old one's it would seem jammed for good.
+        if let next = now.way { if next != way { quickest = .infinity; slow = 0 }; way = next }
         if let trip = now.roundTripMs {
             quickest = min(quickest, trip)
             // One late answer is common on Wi-Fi. The same one is read several times, so only a new value is a second one.

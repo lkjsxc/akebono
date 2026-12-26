@@ -11,7 +11,9 @@ class Speed {
         val frames: Long, val encodeSeconds: Double, val perSecond: Double, val roundTripMs: Double?, val relayed: Boolean,
         /** H.264's kind as negotiated, and what WebRTC says holds the picture back. */
         val kind: String? = null, val limit: String? = null,
-        val bytes: Long = 0, val packets: Long = 0, val waitSeconds: Double = 0.0, val qp: Long = 0, val atSeconds: Double = 0.0)
+        val bytes: Long = 0, val packets: Long = 0, val waitSeconds: Double = 0.0, val qp: Long = 0, val atSeconds: Double = 0.0,
+        /** Which pair of addresses carries it. */
+        val way: String? = null)
 
     private var last: Reading? = null
     private val encode = mutableListOf<Double>()
@@ -91,7 +93,8 @@ class Speed {
             val rows = report.statsMap
             val video = rows.values.firstOrNull { it.type == "outbound-rtp" && it.members["kind"] == "video" }?.members ?: return null
             fun number(key: String) = (video[key] as? Number)
-            val pair = rows.values.firstOrNull { it.type == "transport" }?.let { rows[it.members["selectedCandidatePairId"]] }?.members
+            val way = rows.values.firstOrNull { it.type == "transport" }?.members?.get("selectedCandidatePairId") as? String
+            val pair = rows[way]?.members
             val ends = listOf("localCandidateId", "remoteCandidateId").map { rows[pair?.get(it)]?.members?.get("candidateType") }
             return Reading(
                 (rows[video["codecId"]]?.members?.get("mimeType") as? String)?.substringAfter('/') ?: "",
@@ -102,7 +105,7 @@ class Speed {
                 (pair?.get("currentRoundTripTime") as? Number)?.let { it.toDouble() * 1000 }, "relay" in ends,
                 Regex("profile-level-id=(\\w+)").find(rows[video["codecId"]]?.members?.get("sdpFmtpLine") as? String ?: "")?.groupValues?.get(1),
                 video["qualityLimitationReason"] as? String, number("bytesSent")?.toLong() ?: 0, number("packetsSent")?.toLong() ?: 0,
-                number("totalPacketSendDelay")?.toDouble() ?: 0.0, number("qpSum")?.toLong() ?: 0, report.timestampUs / 1e6,
+                number("totalPacketSendDelay")?.toDouble() ?: 0.0, number("qpSum")?.toLong() ?: 0, report.timestampUs / 1e6, way,
             )
         }
 

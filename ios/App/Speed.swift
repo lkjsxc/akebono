@@ -9,6 +9,8 @@ struct Speed {
         /// H.264's kind as negotiated, and what WebRTC says holds the picture back.
         var kind: String?, limit: String?
         var bytes = 0, packets = 0, waitSeconds = 0.0, qp = 0, atSeconds = 0.0
+        /// Which pair of addresses carries it.
+        var way: String?
     }
 
     private var last: Reading?

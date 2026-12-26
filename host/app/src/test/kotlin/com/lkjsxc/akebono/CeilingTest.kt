@@ -5,6 +5,8 @@ import com.lkjsxc.akebono.media.Speed
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.webrtc.RTCStats
+import org.webrtc.RTCStatsReport
 
 class CeilingTest {
     private var second = 0
@@ -80,5 +82,25 @@ class CeilingTest {
         assertEquals(12.0, c.mbps, 0.0)
         c.second(1.0, rtt = 90.0, limit = "none")
         assertEquals(9.6, c.mbps, .01)
+    }
+
+    @Test fun anotherWayWithALongerRoundTripIsNoJam() {
+        val c = Ceiling()
+        var bytes = 0L
+        fun one(at: Int, way: String, rtt: Double, mbps: Double) {
+            bytes += (mbps * 1e6 / 8).toLong()
+            val rows = listOf(
+                RTCStats(0, "outbound-rtp", "V", mapOf("kind" to "video", "framesEncoded" to at * 60L, "packetsSent" to at * 1000L, "bytesSent" to bytes,
+                    "totalPacketSendDelay" to at * 1.0, "qpSum" to at * 1800L, "qualityLimitationReason" to "bandwidth")),
+                RTCStats(0, "transport", "T", mapOf("selectedCandidatePairId" to way)),
+                RTCStats(0, "candidate-pair", way, mapOf("currentRoundTripTime" to rtt / 1000)),
+            )
+            c.next(Speed.reading(RTCStatsReport(at * 1_000_000L, rows.associateBy { it.id }))!!, true)
+        }
+        for (at in 1..10) one(at, "home", 4.0, c.mbps)
+        // Both ends find each other through the internet instead. WebRTC starts small there, and the line then carries whatever is asked.
+        for (at in 11..14) one(at, "outside", 45.0 + at % 3, 1.0)
+        for (at in 15..90) one(at, "outside", 45.0 + at % 3, c.mbps)
+        assertEquals(50.0, c.mbps, 0.0)
     }
 }

@@ -17,6 +17,7 @@ class Ceiling(private val chosen: Int = 0) {
     private var began = Double.MAX_VALUE
     private var lastTrip = 0.0
     private var slow = 0
+    private var way: String? = null
 
     /** All packets the viewer has missed so far, by its own count. */
     fun missed(total: Long) { newlyLost += maxOf(0, total - lost); lost = total }
@@ -26,6 +27,8 @@ class Ceiling(private val chosen: Int = 0) {
         val before = last?.takeIf { it.encoder == now.encoder && it.frames <= now.frames && it.packets <= now.packets }
         last = now
         if (now.frames > 0) began = minOf(began, now.atSeconds)
+        // Another way has a round trip of its own. Measured against the old one's it would seem jammed for good.
+        now.way?.let { if (it != way) { quickest = Double.MAX_VALUE; slow = 0 }; way = it }
         now.roundTripMs?.let {
             quickest = minOf(quickest, it)
             // One late answer is common on Wi-Fi. The same one is read several times, so only a new value is a second one.

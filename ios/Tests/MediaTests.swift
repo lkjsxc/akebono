@@ -32,10 +32,10 @@ final class MediaTests: XCTestCase {
     private struct Line {
         var ceiling = Ceiling(), second = 0, bytes = 0, wait = 0.0, qp = 0
         /// One second in which `mbps` left with `each` ms of waiting for a packet.
-        @discardableResult mutating func go(_ mbps: Double? = nil, rtt: Double = 4, each: Double = 1, kind: Int = 30, free: Bool = true, limit: String = "bandwidth") -> Double {
+        @discardableResult mutating func go(_ mbps: Double? = nil, rtt: Double = 4, each: Double = 1, kind: Int = 30, free: Bool = true, limit: String = "bandwidth", way: String? = nil) -> Double {
             second += 1; bytes += Int((mbps ?? ceiling.mbps) * 1e6 / 8); wait += each; qp += 60 * kind
             return ceiling.next(.init(codec: "H264", encoder: "a", frames: second * 60, roundTripMs: rtt, limit: limit, bytes: bytes, packets: second * 1000,
-                waitSeconds: wait, qp: qp, atSeconds: Double(second)), free: free)
+                waitSeconds: wait, qp: qp, atSeconds: Double(second), way: way), free: free)
         }
     }
 
@@ -71,6 +71,14 @@ final class MediaTests: XCTestCase {
         for _ in 0..<3 { late.go(1, rtt: 80) }
         XCTAssertEqual(late.ceiling.mbps, 12)
         XCTAssertEqual(late.go(1, rtt: 90, limit: "none"), 9.6, accuracy: 0.01)
+    }
+
+    func testAnotherWayWithALongerRoundTripIsNoJam() {
+        var line = Line()
+        for _ in 0..<10 { line.go(way: "home") }
+        // Both ends find each other through the internet instead. WebRTC starts small there, and the line then carries whatever is asked.
+        for i in 0..<80 { line.go(i < 4 ? 1 : nil, rtt: 45 + Double(i % 3), way: "outside") }
+        XCTAssertEqual(line.ceiling.mbps, 50)
     }
 
     func testSpeedCountsEveryIntervalOnItsOwn() throws {
