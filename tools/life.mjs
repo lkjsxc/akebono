@@ -13,17 +13,17 @@ const pair = async (before = () => {}) => {
   const link = sh('tools/press --link').trim();
   adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.MainActivity');
   await visit(measuring(link));
-  await until(async () => /Allow it/.test(await title()), 8000);
+  await until(async () => /Waiting for approval/.test(await title()), 8000);
   const asked = await title();
   await before();
   sh('tools/press Allow');
   adb('shell', 'input', 'keyevent', 'HOME');
   await live(10000);
-  return [/Allow it/.test(asked), { asked }];
+  return [/Waiting for approval/.test(asked), { asked }];
 };
 
 await visit(url);
-if (await until(async () => /no longer paired/.test(await title()), 2500)) await check('picture', () => pair());
+if (await until(async () => /Pairing removed/.test(await title()), 2500)) await check('picture', () => pair());
 await check('picture', async () => { await live(); await sleep(800); return [await move() > 3]; });
 
 await check('server restart leaves the picture alone', async () => {
@@ -57,7 +57,7 @@ await check('locking stops sharing and says so; sharing again brings the picture
 
 await check('a viewer cannot press anything in akebono itself', async () => {
   adb('shell', 'am', 'start', '-n', 'com.lkjsxc.akebono/.MainActivity'); await sleep(1500);
-  const [x, y] = sh("tools/press --where 'Pair a viewer'").trim().split(' ').map(Number);
+  const [x, y] = sh("tools/press --where 'Pair browser'").trim().split(' ').map(Number);
   await page.evaluate(([x, y]) => { link().send({ k: 'd', i: 1, x, y }); setTimeout(() => link().send({ k: 'u', i: 1, x, y }), 60); }, [x, y]);
   await sleep(1200);
   let opened = true;
@@ -91,7 +91,7 @@ await check('removing a viewer that resists ends its session at once and keeps i
   sh('tools/press Remove'); await sleep(500);
   sh('tools/press Remove'); // The question it asks.
   const from = Date.now();
-  const out = await until(async () => /no longer paired/.test(await title()), 8000);
+  const out = await until(async () => /Pairing removed/.test(await title()), 8000);
   return [out, { ms: Date.now() - from, title: await title() }];
 });
 
@@ -99,7 +99,7 @@ await check('pairing again', () => pair());
 await check('a used link is only an address', async () => { await page.reload(); await live(10000); return [true]; });
 await check('a page closed before it could note the pairing still gets back in', async () => {
   sh('tools/press --revoke');
-  await until(async () => /no longer paired/.test(await title()), 8000);
+  await until(async () => /Pairing removed/.test(await title()), 8000);
   await pair(() => page.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (value, ...key) { return this.name === 'hosts' ? this.count() : put.call(this, value, ...key); }; }));
   await visit(url); await live(10000); return [true];
 });

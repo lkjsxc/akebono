@@ -32,7 +32,7 @@ Android's software encoder knows H.264 Baseline and Main, not High. Its H.265 en
 encoder's time, so compare versions in turns and look at `uptime` first.
 At full size the software encoder hides how even pictures are: `wm size 540x1200` and `wm density 210`. For a screen of 120 Hz start the emulator with
 `-no-snapshot -vsync-rate 120` and set `peak_refresh_rate` and `min_refresh_rate` (`settings put system`) to 120.
-"What is slow?" (`web/flow.js`, numbers from `Speed.kt`): `tools/speed.mjs` slows each part in turn and prints the verdict. iOS does not report its side yet.
+"Stats" (`web/flow.js`, numbers from `Speed.kt`): `tools/speed.mjs` slows each part in turn and prints the verdict. iOS does not report its side yet.
 A narrow direct line: `NARROW=40 SWING=8 LAN=<this machine's address>` before `tools/game.mjs` gives 40 Mbit/s and 8 for 2 of every 6 seconds (`tools/narrow.mjs`);
 `HOLD=25` stops it for up to 25 ms, two or three times a second, as Wi-Fi does.
 A picture of the screen may be read only after Android has painted it (`Painted`): the encoder's graphics context does not wait for that by itself, and reads

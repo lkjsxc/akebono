@@ -58,7 +58,7 @@ class MoonlightLink(private val service: HostService) {
             main.post { if (question === mine) { question = null; service.moonlightChanged() } }
             return pin
         }
-        override fun refusal() = if (service.projection == null) "Share the screen on the device first." else null
+        override fun refusal() = if (service.projection == null) "Start screen sharing on the device first." else null
         @Suppress("DEPRECATION") // The replacement reports changes and has no answer for right now.
         override fun mobileInterfaces() = net.allNetworks.filter { net.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true &&
             net.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true }

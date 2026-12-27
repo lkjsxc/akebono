@@ -1,4 +1,4 @@
-// The viewer's "What is slow?" with each part made slow in turn: speed.mjs URL PROFILE OUT [CASES]. Same needs as try.mjs, with GameActivity in front.
+// The viewer's "Stats" with each part made slow in turn: speed.mjs URL PROFILE OUT [CASES]. Same needs as try.mjs, with GameActivity in front.
 // CASES of even, here, cut. Prints what it says each second and keeps a picture of each. For a slow device write a number into files/late first (Late.kt),
 // for a slow network set NARROW and LAN (narrow.mjs).
 import { adb, context, out, page, sleep, url, visit } from './lib.mjs';

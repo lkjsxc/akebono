@@ -1,10 +1,10 @@
 # akebono
 
-See and control your Android device from a browser, on any network. The Android device is the host. No root.
+View and control your Android device from a web browser on any network. The Android device acts as the host, and no root access is required.
 
 An iPhone or iPad with iOS 27 can be the host too, to watch only: see [iPhone and iPad](#iphone-and-ipad).
 
-[Watch it](https://youtu.be/kSbgBnJQ3js): a browser in Canada controls an emulator in Japan (42 seconds, no sound).
+[Demo video](https://youtu.be/kSbgBnJQ3js): a browser in Canada controlling an Android emulator in Japan (42 seconds, no audio).
 
 **Status: early.** Pairing, picture, sound, touch and typing run end to end on an Android 17 emulator. Nothing has been tried on a phone yet, so
 its hardware encoder, battery use and heat are unknown.
@@ -46,9 +46,9 @@ You need a device with Android 11 or newer and a computer with a current Chrome,
 
 1. On the device, download the APK from the [latest release](https://github.com/lkjsxc/akebono/releases/latest) and open it. Android asks you to
    allow installing from your browser, because the app is not in a store.
-2. Open akebono: "Turn on", then "Share the screen". For touch and typing, press "Open settings" and switch akebono on. Android may first refuse this for
+2. Open akebono: "Turn on", then "Share screen". For touch and typing, press "Open settings" and switch akebono on. Android may first refuse this for
    an app from outside a store: allow it in the app's info page, under the three dots, "Allow restricted settings".
-3. Press "Pair a viewer", then "Send link", and open the link on the computer. Press "Allow" on the device.
+3. Press "Pair browser", then "Share link", and open the link on the computer. Press "Allow" on the device.
 
 From then on, <https://lkjsxc.github.io/akebono/> in that browser opens the device whenever it is shared.
 
@@ -72,21 +72,21 @@ there. Neither has been tried with akebono, and both have open reports of failed
 What has been tested, on a Mac with a made-up picture in place of the screen: pairing, connecting, picture, sound, a turned screen, and connecting again
 without the link, with Chrome. Not tested: capturing the screen itself, other apps in front, speed, heat, battery, and Safari as the viewer.
 
-## Games on a big screen
+## Playing games on a large screen
 
 Open the viewer on the computer at the big screen and press the full screen button: only the picture stays. Keep device and computer on the same
-network, the computer by cable if you can; the viewer should say "direct". The picture is then sent at the device's full resolution, up to 60 times a second.
+network, the computer by cable if you can; the viewer should say "Direct". The picture is then sent at the device's full resolution, up to 60 times a second.
 The bitrate starts at 12 Mbit/s, rises to at most 50 while the picture gains from it, and falls when the network falls behind; on mobile data or
-through a relay it stays at 12 or less. Bitrate, resolution, frame rate, wait and codec can be set under "Picture" in the app, all
+through a relay it stays at 12 or less. Bitrate, resolution, frame rate, buffer and codec can be set under "Video" in the app, all
 but the codec also as exact numbers.
 
-To see what holds a picture up, press "What is slow?" under the delay. It counts the pictures of each second on the device, on arrival and as shown, names
+To see what holds a picture up, press "Stats" under the delay. It counts the pictures of each second on the device, on arrival and as shown, names
 the slow part, and says when nothing arrived at all. It cannot tell the device's Wi-Fi from the computer's.
 
 The picture is H.265 where the device encodes and the browser decodes it in hardware, and H.264 otherwise. Encoded on a desktop's graphics chip at
 30 Mbit/s, the scene below came closer to its source by 3.3 dB (PSNR) with H.265 than with the H.264 Baseline that 0.5 sent.
 
-The viewer shows each picture the moment it comes. If motion looks uneven, "Wait" under "Picture" in the app makes it keep pictures for a while and show them
+The viewer shows each picture the moment it comes. If motion looks uneven, "Buffer" under "Video" in the app makes it keep pictures for a while and show them
 on the beat on which they were taken (Chromium browsers, such as Chrome and Edge). `?hold=40` in the viewer's address does the same for
 one browser. On an emulator at 60 pictures a second, with the encoder slowed down on purpose, pictures more than 12 ms off the beat were 48 in 100 without a wait,
 18 with 10 ms, 22 with 20, 16 with 30 and 13 with 40 (means of five runs, two of them with stalls like those of Wi-Fi; runs differ widely). The delay from screen to screen rose from 50 ms to between 66 and
@@ -113,7 +113,7 @@ Then go on from step 2, with the browser **on that computer**. An app from a rel
 To use other computers, put `web/` on any static host with `https://` (`.github/workflows/pages.yml` does so on GitHub Pages) and build the app with
 its address, ending in `/`. Browsers allow the keys akebono uses only there or on `localhost`.
 
-## What Android asks
+## Required Android permissions
 
 Sharing the screen needs your approval on the device, again after a restart or a screen lock. Touch and typing need akebono
 switched on in Accessibility settings, once; typing needs Android 13. Gamepads are not supported. Android 11 is the minimum.
