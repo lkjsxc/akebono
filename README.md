@@ -80,6 +80,9 @@ The bitrate starts at 12 Mbit/s, rises to at most 50 while the picture gains fro
 through a relay it stays at 12 or less. Bitrate, resolution, frame rate, wait and codec can be set under "Picture" in the app, all
 but the codec also as exact numbers.
 
+To see what holds a picture up, press "What is slow?" under the delay. It counts the pictures of each second on the device, on arrival and as shown, names
+the slow part, and says when nothing arrived at all. It cannot tell the device's Wi-Fi from the computer's.
+
 The picture is H.265 where the device encodes and the browser decodes it in hardware, and H.264 otherwise. Encoded on a desktop's graphics chip at
 30 Mbit/s, the scene below came closer to its source by 3.3 dB (PSNR) with H.265 than with the H.264 Baseline that 0.5 sent.
 

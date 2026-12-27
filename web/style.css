@@ -35,7 +35,7 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
 #glass { position: relative; flex: 0 1 max(280px, 100vh * var(--shape, 9)); min-width: 0; min-height: 0; display: grid; place-items: center; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
 #screen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 #notice { z-index: 1; align-self: end; margin-bottom: 12vh; max-width: min(34ch, 100% - 32px); padding: 16px 20px; border-radius: 16px; background: var(--night); color: #fff; border: 1px solid #8e97b0; box-shadow: 0 8px 32px #0009; }
-#dock { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 10px max(10px, env(safe-area-inset-right)) 10px 10px; width: 92px; }
+#dock { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 10px max(10px, env(safe-area-inset-right)) 10px 10px; width: 92px; }
 #dock hr { border: 0; height: 18px; }
 #dock button { display: grid; justify-items: center; gap: 2px; padding: 9px 4px; border-radius: 12px; font-size: 12px; line-height: 1.3; color: #aab2c8; }
 #dock button:hover { background: #ffffff14; color: #fff; }
@@ -44,16 +44,31 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
 #dock [aria-pressed=false][data-do=sound] { color: #f0907f; }
 /* A device that can only be watched has no use for keys. */
 #stage.watch :is([data-do=back], [data-do=home], [data-do=recents], [data-do=keyboard], #dock hr) { display: none; }
-#delay { margin-top: 14px; text-align: center; font-size: 12px; line-height: 1.4; color: #8e97b0; font-variant-numeric: tabular-nums; white-space: pre-line; }
+#dock [data-do=speed] { margin-top: 10px; }
+#dock [data-do=speed] span { text-decoration: underline; text-underline-offset: 3px; }
+#dock [data-do=speed][aria-pressed=true] { background: #ffffff14; color: #fff; }
+#delay { text-align: center; line-height: 1.4; font-variant-numeric: tabular-nums; white-space: pre-line; }
+/* Touches go through it to the picture. */
+#speed { z-index: 1; place-self: start; margin: 12px; padding: 14px 18px; width: min(420px, 100% - 24px); border-radius: 14px; background: #12182ae6; color: #dfe3ee; font-size: 14px; pointer-events: none; }
+#speed h2 { font-size: 18px; line-height: 1.35; font-weight: 600; color: #fff; }
+#speed table { margin-top: 10px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#speed :is(td, th) { padding: 2px 14px 2px 0; text-align: left; font-weight: 400; white-space: nowrap; color: #aab2c8; }
+#speed :is(td, th):nth-child(3) { text-align: right; }
+#speed td:nth-child(3) { font-size: 17px; color: #fff; }
+#speed #per { white-space: normal; }
+#speed .slow td { color: #ffb4a3; }
+#speed .slow td:nth-child(3) { font-weight: 700; }
+#gap { margin-top: 10px; padding-top: 10px; border-top: 1px solid #ffffff2e; }
 #keys { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; font-size: 16px; }
 
+@media (max-height: 700px) { #dock button { padding-block: 5px; } #dock hr { height: 6px; } }
 @media (max-aspect-ratio: 1/1) {
   #door { grid-template-rows: 32vh auto; }
   #sky i { width: 128px; }
   #stage { flex-direction: column; }
   #glass { flex: 1; }
   #dock { flex-direction: row; width: auto; justify-content: space-around; gap: 0; padding: 4px 6px max(4px, env(safe-area-inset-bottom)); }
-  #dock hr, #delay { display: none; }
+  #dock hr, #dock [data-do=speed], #speed { display: none; }
   #dock button { flex: 1 0 auto; padding: 7px 0; font-size: 11px; white-space: nowrap; }
   :lang(ja) #dock button { font-size: 10px; }
 }
@@ -65,7 +80,7 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
   #dock hr { height: 4px; }
   #dock [data-do=leave] { margin-top: 10px; }
   #dock [data-do=leave] span { position: static; width: auto; height: auto; clip-path: none; }
-  #delay { display: none; }
+  #dock [data-do=speed], #speed { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #sky i { transition: none; } }
 /* Full screen: nothing beside the picture. */

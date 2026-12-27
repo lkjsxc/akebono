@@ -50,3 +50,10 @@ test('a connection that receives but stays disconnected is replaced; a silent or
   };
   assert.deepEqual(await Promise.all([run(5), run(0), run(5, 2)]), ['lost', undefined, undefined]);
 });
+
+test('a connection that heals counts and reports once, not twice', () => {
+  const calls = [];
+  const link = { say: type => calls.push(type), report: () => calls.push('report'), check: () => calls.push('check') };
+  Link.prototype.up.call(link); Link.prototype.up.call(link);
+  assert.deepEqual(calls, ['live', 'report', 'check', 'live']);
+});

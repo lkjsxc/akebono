@@ -17,7 +17,7 @@ export const check = async (name, test) => {
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name}  ${detail === undefined ? '' : JSON.stringify(detail)}`);
   if (!ok && name === 'picture') await finish(); // Nothing after it can pass, and each check would wait out its limit.
 };
-export const context = await launch(profile, { viewport: { width: 1100, height: 860 } });
+export const context = await launch(profile, { viewport: { width: 1100, height: 860 }, locale: process.env.VIEWER_LOCALE });
 export const page = context.pages()[0] ?? await context.newPage();
 export const live = (timeout = 40000) => page.waitForFunction(() => document.querySelector('#screen').videoWidth > 0 && !document.querySelector('#stage').hidden && document.querySelector('#notice').hidden, null, { timeout });
 // Opens an address; a browser that has not opened the device before asks first.

@@ -26,6 +26,12 @@
   <div id="glass" tabindex="-1">
     <video id="screen" autoplay playsinline muted disablepictureinpicture></video>
     <p id="notice" role="status" hidden></p>
+    <section id="speed" hidden>
+      <h2 id="verdict"></h2>
+      <p id="why"></p>
+      <table><thead><tr><th></th><th></th><th id="per"></th><th></th></tr></thead><tbody id="flow"></tbody></table>
+      <p id="gap" hidden></p>
+    </section>
   </div>
   <nav id="dock">
     <button data-do="back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span></span></button>
@@ -36,7 +42,7 @@
     <button data-do="sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10z"/><path class="on" d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="off" d="M16 10l4 4M20 10l-4 4"/></svg><span></span></button>
     <button data-do="full"><svg viewBox="0 0 24 24"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"/></svg><span></span></button>
     <button data-do="leave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg><span></span></button>
-    <output id="delay"></output>
+    <button data-do="speed" aria-pressed="false" aria-controls="speed"><output id="delay"></output><span></span></button>
   </nav>
   <textarea id="keys" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
 </section>

@@ -30,10 +30,12 @@ export async function viewerTiming(pc) {
       totalFreezesDuration, jitterBufferDelay, jitterBufferEmittedCount, jitterBufferTargetDelay,
       totalDecodeTime, totalProcessingDelay, packetsReceived, packetsLost, nackCount, pliCount, keyFramesDecoded, totalInterFrameDelay, totalSquaredInterFrameDelay } = row;
     const told = stats.get(row.remoteId);
+    let arrived = 0; // With the sound.
+    for (const any of stats.values()) if (any.type === 'inbound-rtp') arrived += any.packetsReceived ?? 0;
     // The moment played is counted from 1900.
     return { at: row.timestamp, playing: row.estimatedPlayoutTimestamp - 2208988800000, apart: told?.timestamp - told?.remoteTimestamp,
       codec: stats.get(row.codecId)?.mimeType, decoderImplementation, powerEfficientDecoder,
-      framesDecoded, framesDropped, freezeCount, totalFreezesDuration, jitterBufferDelay,
+      arrived, framesReceived: row.framesReceived, framesDecoded, framesDropped, freezeCount, totalFreezesDuration, jitterBufferDelay,
       jitterBufferEmittedCount, jitterBufferTargetDelay, totalDecodeTime, totalProcessingDelay,
       packetsReceived, packetsLost, nackCount, pliCount, keyFramesDecoded, totalInterFrameDelay, totalSquaredInterFrameDelay };
   }

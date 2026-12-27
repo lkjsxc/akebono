@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.RTCStatsReport
 
-/** How fast one connection was, by this device's own clock. It is kept on the device and sent nowhere. */
+/** How fast one connection was, by this device's own clock. It is kept on the device; only [flow] goes to the viewer. */
 class Speed {
     /** Totals and current values, as WebRTC counts them. */
     data class Reading(val codec: String, val encoder: String, val hardware: Boolean?, val width: Long, val height: Long,
@@ -23,6 +23,9 @@ class Speed {
     private val qp = mutableListOf<Double>()
     private var perSecond = 0.0
     private var viewer: JSONObject? = null
+    /** The last second in numbers, for the viewer's readout (web/flow.js), or null where there is none. */
+    var flow: JSONObject? = null
+        private set
     /** The encoder sent pictures out of their order. */
     var disorder = false
     /** Second by second, the last two minutes: from the screen and sent, and shown by the viewer. */
@@ -53,6 +56,11 @@ class Speed {
         // A changed encoder starts its own totals.
         val before = last?.takeIf { it.encoder == next.encoder && it.frames <= next.frames }
         val frames = next.frames - (before?.frames ?: 0)
+        flow = if (before == null || captured.isEmpty()) null else JSONObject().put("k", "flow")
+            .put("screen", captured.substringBefore('/').toIntOrNull()).put("sent", frames).put("limit", next.limit).apply {
+                if (frames > 0) put("encodeMs", Math.round((next.encodeSeconds - before.encodeSeconds) * 10000 / frames) / 10.0)
+                if (next.packets > before.packets) put("waitMs", Math.round((next.waitSeconds - before.waitSeconds) * 10000 / (next.packets - before.packets)) / 10.0)
+            }
         if (frames > 0) encode += (next.encodeSeconds - (before?.encodeSeconds ?: 0.0)) * 1000 / frames
         if (before != null) {
             if (captured.isNotEmpty()) seconds.keep("$captured/$frames")

@@ -56,7 +56,7 @@ function deviceName() {
   return system ? `${browser} · ${system}` : browser;
 }
 
-/** Events: wait, paired with the room to keep if there is a new one, live, state, lost, and closed with a reason. */
+/** Events: wait, paired with the room to keep if there is a new one, live, state, flow and second (what the device and this end counted), lost, and closed with a reason. */
 export class Link extends EventTarget {
   constructor(host, secret, { relayOnly = false, hold } = {}) {
     super();
@@ -179,14 +179,15 @@ export class Link extends EventTarget {
     this.order = 0;
     this.act = pc.createDataChannel('act');
     this.move = pc.createDataChannel('move', { ordered: false, maxRetransmits: 0 });
-    this.act.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.k === 'state') this.say('state', m); };
+    this.act.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.k === 'state' || m.k === 'flow') this.say(m.k, m); };
     this.act.onopen = () => this.act.send('{"k":"ping"}');
     this.act.onclose = () => this.close('lost');
     this.offered = await pc.createOffer();
     return this.offered.sdp;
   }
 
-  up() { this.live = true; this.say('live'); this.report(); this.check(); }
+  // Also when a connection comes back by itself. What counts and reports goes on through that, and must not run twice.
+  up() { const again = this.live; this.live = true; this.say('live'); if (!again) { this.report(); this.check(); } }
 
   // A browser offers H.265 because its graphics chip says it can. Where pictures come and none can be shown, this tab does without.
   async check() {
@@ -207,8 +208,11 @@ export class Link extends EventTarget {
     while (!this.done) {
       await new Promise(resolve => setTimeout(resolve, 1000));
       const v = await viewerTiming(this.pc).catch(() => null);
-      if (!v?.framesDecoded) continue;
-      this.late(v, (await this.path().catch(() => null))?.rtt);
+      if (!v || this.done) continue;
+      const trip = (await this.path().catch(() => null))?.rtt;
+      this.say('second', { ...v, of: this, trip, hold: this.hold });
+      if (!v.framesDecoded) continue;
+      this.late(v, trip);
       if (before) each.push(pace(before, v));
       before = v;
       if (each.length < 5 || this.act?.readyState !== 'open') continue;

@@ -39,6 +39,18 @@ class SpeedTest {
         assertEquals(setOf("120/9/60 118/25/59", "60/17/2 48/21/14"), lines)
     }
 
+    @Test fun theViewerIsToldOneSecondAtATime() {
+        val speed = Speed().apply { add(reading(100, 0.5), "60/18") }
+        assertNull(speed.flow) // Totals since the start are not a second.
+        speed.add(reading(140, 0.9), "58/20")
+        val told = speed.flow!!
+        assertEquals("flow", told.getString("k"))
+        assertEquals(listOf(58, 40), listOf(told.getInt("screen"), told.getInt("sent")))
+        assertEquals(10.0, told.getDouble("encodeMs"), 0.0)
+        speed.add(reading(5, 0.1, encoder = "c2.b"), "60/18")
+        assertNull(speed.flow)
+    }
+
     @Test fun nothingSentIsNoResult() {
         assertNull(Speed().result())
         assertNull(Speed().apply { add(reading(0, 0.0)) }.result())

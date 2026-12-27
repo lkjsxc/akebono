@@ -1,3 +1,5 @@
+// Who has a mouse sits at a computer.
+const computer = globalThis.matchMedia?.('(pointer: fine)').matches;
 const en = {
   startTitle: 'Your Android, from anywhere',
   startDetail: 'See and control your Android device in this browser.',
@@ -22,7 +24,20 @@ const en = {
   watchAsleep: 'The screen is not shared. Open akebono on the device and share it.',
   own: 'Connected. For safety, akebono’s own screens cannot be used from here. Press Home to go on.',
   back: 'Back', home: 'Home', recents: 'Recents', keyboard: 'Keyboard', sound: 'Sound', full: 'Full screen', leave: 'Leave',
-  late: 'delay', trip: 'round trip', direct: 'direct', relay: 'relayed',
+  late: 'delay', trip: 'round trip', direct: 'direct', relay: 'relayed', speed: 'What is slow?',
+  slow: {
+    wait: 'Measuring…', even: 'Nothing is clearly falling behind', few: 'The device shows few pictures', still: 'The screen is standing still', device: 'The device is the slow part', here: `${computer ? 'This computer' : 'This side'} is the slow part`,
+    network: 'The network is the slow part', narrow: 'The network is the slow part', bunched: 'The network is the slow part', silent: 'Nothing is arriving', untold: 'Nothing is slow on this side',
+  },
+  why: {
+    even: 'Pictures get through with no large loss.', few: 'The network and this side keep up. Either the app there draws no more, or the device is too busy.', still: 'Move something on the device to measure.',
+    device: 'It takes long to compress its pictures, or leaves some out.', here: 'More pictures arrive than this computer or phone can show.',
+    network: 'Pictures get lost or wait on the way.', bunched: 'Pictures come in bunches, so only some of them can be shown.', narrow: 'It is too narrow for every picture, or the bitrate set on the device is too low.',
+    silent: 'The network is cut, or the device has stopped. This side is waiting.', untold: 'This version of the app does not report its own side. Update it to compare.',
+  },
+  side: { device: 'Device', network: 'Network', here: computer ? 'This computer' : 'This side' },
+  step: { per: 'pictures a second', screen: 'on its screen', sent: 'compressed', came: 'arrived', decoded: 'decoded', shown: 'shown', each: 'each' },
+  gap: (at, seconds, busy) => `${at}: nothing arrived for about ${seconds} s. ${busy === undefined ? 'It was the network or the device.' : busy ? 'The device went on taking pictures, so it was the network.' : 'The device took hardly any pictures either, so the cause is unknown.'}`,
 };
 const ja = {
   startTitle: '手もとのAndroidを、どこからでも',
@@ -48,7 +63,20 @@ const ja = {
   watchAsleep: '画面が共有されていません。端末で akebono を開いて、画面を共有してください。',
   own: '接続しました。安全のため、akebono 自体の画面はここから操作できません。「ホーム」を押すと続けられます。',
   back: '戻る', home: 'ホーム', recents: '履歴', keyboard: 'キーボード', sound: '音', full: '全画面', leave: '終了',
-  late: '遅延', trip: '往復', direct: '直接', relay: '中継',
+  late: '遅延', trip: '往復', direct: '直接', relay: '中継', speed: '重いのは？',
+  slow: {
+    wait: '測定しています…', even: '目立った遅れはありません', few: '端末の画面の枚数が少なめです', still: '画面が止まっています', device: '重いのは端末（スマホ側）です', here: `重いのは${computer ? 'このパソコン' : 'こちら側'}です`,
+    network: '遅いのは通信です', narrow: '遅いのは通信です', bunched: '遅いのは通信です', silent: '何も届いていません', untold: 'こちら側は遅れていません',
+  },
+  why: {
+    even: '映像はおおむね滞りなく表示されています。', few: '通信とこちら側は追いついています。ゲームやアプリがこの枚数で動いているか、端末が重くなっています。', still: '端末の画面を動かすと測れます。',
+    device: '映像の圧縮に時間がかかっているか、一部を送れていません。', here: '届いた映像を、こちらで表示しきれていません。',
+    network: '映像が途中で失われるか、待たされています。', bunched: '映像がまとまって届くため、一部しか表示できていません。', narrow: '回線が細くて映像を送りきれないか、端末で設定したビットレートが低すぎます。',
+    silent: '通信が切れたか、端末が止まっています。こちらは待っている状態です。', untold: '端末のアプリが古いため、端末側は測れません。更新すると比べられます。',
+  },
+  side: { device: '端末', network: '通信', here: computer ? 'このパソコン' : 'こちら側' },
+  step: { per: '枚／秒', screen: '画面に出た', sent: '圧縮した', came: '届いた', decoded: '展開した', shown: '表示した', each: '1枚' },
+  gap: (at, seconds, busy) => `${at} から約${seconds}秒、何も届きませんでした。${busy === undefined ? '原因は通信か端末です。' : busy ? '端末は映像を取り込み続けていたので、原因は通信です。' : 'その間は端末も映像をほとんど取り込んでいなかったため、原因は特定できません。'}`,
 };
 const japanese = navigator.language.startsWith('ja');
 document.documentElement.lang = japanese ? 'ja' : 'en';

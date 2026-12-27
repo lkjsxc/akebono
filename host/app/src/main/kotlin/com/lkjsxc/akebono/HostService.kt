@@ -174,10 +174,20 @@ class HostService : Service(), Relays.Listener, Session.Host {
         refresh()
     }
 
+    /** Pictures from the screen in each of the last seconds. A viewer that comes back after a break reads from it whether this device went on. */
+    private val past = ArrayDeque<Int>()
+    private var ran = 0L
+
     private val measure = object : Runnable {
         override fun run() {
             val captured = screen?.pace?.take() ?: ""
-            sessions.values.filter { it.live }.forEach { it.measure(captured) }
+            // Where Android let the whole app stand still, those seconds had no pictures.
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (ran > 0) repeat(((now - ran) / 1000 - 1).coerceIn(0, 20).toInt()) { past.addLast(0) }
+            ran = now
+            past.addLast(captured.substringBefore('/').toIntOrNull() ?: 0)
+            while (past.size > 20) past.removeFirst()
+            sessions.values.filter { it.live }.forEach { it.measure(captured, past.toList()) }
             main.postDelayed(this, 1000)
         }
     }

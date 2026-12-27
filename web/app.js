@@ -1,3 +1,4 @@
+import { flow } from './flow.js';
 import { hosts, Link } from './link.js';
 import { words } from './words.js';
 
@@ -7,7 +8,11 @@ if (top !== self) throw new Error('akebono does not run inside another page');
 const $ = id => document.getElementById(id);
 const video = $('screen'), glass = $('glass'), keys = $('keys');
 const query = new URLSearchParams(location.search);
-let link, retry, attempt = 0, state = {}, current;
+let link, retry, attempt = 0, state = {}, current, painted = 0;
+const speed = flow();
+// Browsers do not tell a hidden page of its pictures.
+let away = document.hidden;
+document.addEventListener('visibilitychange', () => { away = true; });
 
 for (const button of $('dock').querySelectorAll('button')) {
   button.title = button.querySelector('span').textContent = words[button.dataset.do];
@@ -73,11 +78,13 @@ function connect(host, secret) {
     video.srcObject = mine.stream;
     video.play().catch(() => {});
     unstick(mine);
-    watch(mine);
+    if (!mine.watched) { mine.watched = true; watch(mine); }
     if (matchMedia('(pointer: fine)').matches) keys.focus({ preventScroll: true });
     notice();
   });
   on('state', next => { state = next; $('stage').classList.toggle('watch', !!next.watch); if (next.name) remember(host, { name: String(next.name).slice(0, 40), relays: Array.isArray(next.relays) ? next.relays.map(String) : [] }); if (!mine.lost) notice(); });
+  on('flow', told => speed.hear(told, performance.now()));
+  on('second', v => { speed.second(v, v.trip, video.requestVideoFrameCallback && !away ? painted : undefined, performance.now()); painted = 0; away = document.hidden; });
   on('lost', () => notice(words.lost));
   on('closed', reason => {
     if (reason === 'left') return list();
@@ -96,7 +103,7 @@ function connect(host, secret) {
 
 function watch(mine) {
   if (link !== mine || mine.done) return;
-  video.requestVideoFrameCallback?.((_, frame) => { mine.shown(frame.rtpTimestamp); watch(mine); });
+  video.requestVideoFrameCallback?.((_, frame) => { painted++; mine.shown(frame.rtpTimestamp); watch(mine); });
 }
 
 // WebKit on Linux never starts a video attached before its first frame, though it decodes it. Attached again, it starts. Attaching late everywhere
@@ -226,6 +233,7 @@ $('dock').addEventListener('click', event => {
   if (what === 'keyboard') document.activeElement === keys && !matchMedia('(pointer: fine)').matches ? keys.blur() : keys.focus({ preventScroll: true });
   if (what === 'sound') sound(video.muted);
   if (what === 'full') document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.();
+  if (what === 'speed') { $('speed').hidden = !$('speed').hidden; localStorage.speed = $('speed').hidden ? '' : 1; gauge(); }
   if (what === 'leave') link.close('left');
 });
 $('dock').addEventListener('pointerdown', event => event.preventDefault()); // Keep the keyboard open.
@@ -251,6 +259,37 @@ setInterval(async () => {
   const late = link.late();
   if (path) $('delay').textContent = `${late === undefined ? `${words.trip}\n${Math.round(path.rtt)}` : `${words.late}\n${late}`} ms\n${path.relayed ? words.relay : words.direct}`;
 }, 2000);
+
+// Which side is slow ----------------------------------------------------------
+
+function gauge() {
+  $('dock').querySelector('[data-do=speed]').setAttribute('aria-pressed', !$('speed').hidden);
+  if ($('speed').hidden || $('stage').hidden) return;
+  const now = speed.view(performance.now()), { slow, gap } = now;
+  const side = { device: 'device', network: 'network', narrow: 'network', bunched: 'network', silent: 'network', here: 'here' }[slow];
+  $('verdict').textContent = words.slow[slow ?? 'wait'];
+  $('why').textContent = words.why[slow] ?? '';
+  const whole = n => Number.isFinite(n) ? Math.round(n) : '–', ms = (name, n) => Number.isFinite(n) ? `${name} ${n < 10 ? n.toFixed(1) : Math.round(n)} ms` : '';
+  const row = (side, name, count, time = '') => [side, name, whole(count), time];
+  $('flow').replaceChildren(...[
+    row('device', words.step.screen, now.screen),
+    row('device', words.step.sent, now.sent, ms(words.step.each, now.encodeMs)),
+    row('network', words.step.came, now.came, Number.isFinite(now.trip) ? `${words.trip} ${Math.round(now.trip)} ms` : ''),
+    row('here', words.step.decoded, now.decoded, ms(words.step.each, now.decodeMs)),
+    row('here', words.step.shown, now.shown),
+  ].map(([where, ...cells], i, all) => {
+    const line = document.createElement('tr');
+    line.className = where === side || (slow === 'bunched' && i === 4) ? 'slow' : ''; // The number that shows it stands in the last line.
+    for (const text of [all[i - 1]?.[0] === where ? '' : words.side[where], ...cells]) line.append(Object.assign(document.createElement('td'), { textContent: text }));
+    return line;
+  }));
+  $('gap').hidden = !gap;
+  if (gap) $('gap').textContent = words.gap(new Date(gap.at).toLocaleTimeString(), gap.seconds, gap.known ? gap.busy : undefined);
+}
+$('speed').hidden = !globalThis.localStorage?.speed;
+gauge();
+setInterval(gauge, 1000);
+$('per').textContent = words.step.per;
 
 if (query.has('measure')) import('./measure.js').then(m => { window.measure = (n, gap) => m.measure(link, video, n, gap); window.hear = () => m.hear(link); window.link = () => link; });
 
