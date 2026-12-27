@@ -13,7 +13,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #words { width: min(100% - 48px, 600px); margin: 32px auto 48px; }
 h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
 #detail { margin-top: 10px; color: var(--soft); max-width: 46ch; text-wrap: pretty; }
-:lang(ja) :is(h1, #detail, #steps, #notice) { word-break: auto-phrase; }
+:lang(ja) :is(h1, #detail, #steps, #notice, #speed) { word-break: auto-phrase; }
 #steps { margin-top: 20px; padding-left: 1.4em; max-width: 48ch; }
 #steps li { padding: 5px 0 5px 6px; }
 #steps li::marker { color: var(--sun); font-weight: 600; }
@@ -55,7 +55,6 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
 #speed :is(td, th) { padding: 2px 14px 2px 0; text-align: left; font-weight: 400; white-space: nowrap; color: #aab2c8; }
 #speed :is(td, th):nth-child(3) { text-align: right; }
 #speed td:nth-child(3) { font-size: 17px; color: #fff; }
-#speed #per { white-space: normal; }
 #speed .slow td { color: #ffb4a3; }
 #speed .slow td:nth-child(3) { font-weight: 700; }
 #gap { margin-top: 10px; padding-top: 10px; border-top: 1px solid #ffffff2e; }

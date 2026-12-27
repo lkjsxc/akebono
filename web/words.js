@@ -36,7 +36,7 @@ const en = {
     silent: 'The network is cut, or the device has stopped. This side is waiting.', untold: 'This version of the app does not report its own side. Update it to compare.',
   },
   side: { device: 'Device', network: 'Network', here: computer ? 'This computer' : 'This side' },
-  step: { per: 'pictures a second', screen: 'on its screen', sent: 'compressed', came: 'arrived', decoded: 'decoded', shown: 'shown', each: 'each' },
+  step: { per: 'per second', screen: 'on its screen', sent: 'compressed', came: 'arrived', decoded: 'decoded', shown: 'shown', each: 'each' },
   gap: (at, seconds, busy) => `${at}: nothing arrived for about ${seconds} s. ${busy === undefined ? 'It was the network or the device.' : busy ? 'The device went on taking pictures, so it was the network.' : 'The device took hardly any pictures either, so the cause is unknown.'}`,
 };
 const ja = {
