@@ -54,13 +54,16 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
 #dock [data-do=speed] span { text-decoration: underline; text-underline-offset: 3px; }
 #dock [data-do=speed][aria-pressed=true] { background: #ffffff14; color: #fff; }
 #delay { text-align: center; line-height: 1.4; font-variant-numeric: tabular-nums; white-space: pre-line; }
-/* Touches go through it to the picture. */
-#speed { z-index: 1; place-self: start; margin: 12px; padding: 14px 18px; width: min(440px, 100% - 24px); border-radius: 14px; background: #12182ae6; color: #dfe3ee; font-size: 14px; pointer-events: none; }
+/* It begins at the window's edge, in the room an upright picture leaves, and ends before the buttons. Touches go through it to the picture. */
+#stage { --side: 92px; --room: calc((100vw - var(--side) - max(280px, 100vh * var(--shape, 9))) / 2); }
+#stage.tucked { --side: 28px; }
+#stage:fullscreen { --side: 0px; }
+#speed { position: absolute; z-index: 1; left: 12px; top: 12px; padding: 14px; width: min(clamp(400px, var(--room) - 24px, 440px), 100vw - var(--side) - max(0px, var(--room)) - 24px); border-radius: 14px; background: #12182ae6; color: #dfe3ee; font-size: 14px; pointer-events: none; }
 #speed h2 { font-size: 18px; line-height: 1.35; font-weight: 600; color: #fff; }
-#speed table { margin-top: 10px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-#speed :is(td, th) { padding: 2px 14px 2px 0; text-align: left; font-weight: 400; white-space: nowrap; color: #aab2c8; }
+#speed table { margin-top: 10px; font-size: 13px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#speed :is(td, th) { padding: 2px 10px 2px 0; text-align: left; font-weight: 400; white-space: nowrap; color: #aab2c8; }
 #speed :is(td, th):nth-child(3) { text-align: right; }
-#speed :is(td, th):last-child { padding-right: 0; }
+#speed :is(td, th):last-child { padding-right: 0; white-space: normal; }
 #speed td:nth-child(3) { font-size: 17px; color: #fff; }
 #speed .slow td { color: #ffb4a3; }
 #speed .slow td:nth-child(3) { font-weight: 700; }
