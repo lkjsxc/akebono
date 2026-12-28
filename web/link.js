@@ -1,5 +1,5 @@
 // The connection to one host: proves both keys, then opens WebRTC. No interface here.
-import { backward, lateness, pace, viewerTiming } from './timing.js';
+import { backward, lateness, measured, viewerTiming } from './timing.js';
 import { hear, openRoom, roomOf, say as tell } from './relays.js';
 const text = new TextEncoder();
 export const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -179,7 +179,11 @@ export class Link extends EventTarget {
     this.order = 0;
     this.act = pc.createDataChannel('act');
     this.move = pc.createDataChannel('move', { ordered: false, maxRetransmits: 0 });
-    this.act.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.k === 'state' || m.k === 'flow') this.say(m.k, m); };
+    this.act.onmessage = ({ data }) => {
+      const m = JSON.parse(data);
+      if (m.k === 'flow' && Number.isSafeInteger(m.index)) this.sample = m.index;
+      if (m.k === 'state' || m.k === 'flow') this.say(m.k, m);
+    };
     this.act.onopen = () => this.act.send('{"k":"ping"}');
     this.act.onclose = () => this.close('lost');
     this.offered = await pc.createOffer();
@@ -209,16 +213,20 @@ export class Link extends EventTarget {
       await new Promise(resolve => setTimeout(resolve, 1000));
       const v = await viewerTiming(this.pc).catch(() => null);
       if (!v || this.done) continue;
+      v.presented = this.presented;
+      const index = this.sample;
       const trip = (await this.path().catch(() => null))?.rtt;
       this.say('second', { ...v, of: this, trip, hold: this.hold });
-      if (!v.framesDecoded) continue;
-      this.late(v, trip);
-      if (before) each.push(pace(before, v));
+      if (v.framesDecoded) this.late(v, trip);
+      if (before) {
+        each.push(measured(before, v, index));
+        if (each.length > 10) each.shift();
+      }
       before = v;
       if (each.length < 5 || this.act?.readyState !== 'open') continue;
       const mean = (total, count) => count ? Math.round(10000 * total / count) / 10 : undefined;
       this.act.send(JSON.stringify({ k: 'seen', frames: v.framesDecoded, dropped: v.framesDropped, freezes: v.freezeCount, lost: v.packetsLost, keys: v.keyFramesDecoded, back: this.shown(),
-        delayMs: this.late(), each: each.splice(0).slice(-10),
+        delayMs: this.late(), each: each.splice(0),
         bufferMs: mean(v.jitterBufferDelay, v.jitterBufferEmittedCount), decodeMs: mean(v.totalDecodeTime, v.framesDecoded),
         perSecond: Math.round(v.framesDecoded / ((performance.now() - began) / 1000)), decoder: v.decoderImplementation, hardware: v.powerEfficientDecoder }));
     }

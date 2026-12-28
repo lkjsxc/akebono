@@ -16,6 +16,8 @@ class Speed {
         val way: String? = null)
 
     private var last: Reading? = null
+    private var sized: Reading? = null
+    private var index = 0
     private val encode = mutableListOf<Double>()
     private val roundTrip = mutableListOf<Double>()
     private val rate = mutableListOf<Double>()
@@ -42,29 +44,34 @@ class Speed {
         }
         said.optString("decoder").filter { it.isLetterOrDigit() || it in " .()-_" }.take(60).let { if (it.isNotEmpty()) kept.put("decoder", it) }
         viewer = kept
-        // Each is pictures, mean and spread of the time between them.
+        // The first three describe decoder cadence. Optional interval counters follow (web/timing.js).
         val each = said.optJSONArray("each") ?: return
         for (i in 0 until minOf(each.length(), 10)) {
             val row = each.optJSONArray(i) ?: continue
-            val numbers = (0 until 3).map { row.optDouble(it) }
-            if (numbers.all { it.isFinite() }) shown.keep(numbers.joinToString("/") { Math.round(it).toString() })
+            val numbers = (0 until 10).map { (row.opt(it) as? Number)?.toDouble()?.takeIf { n -> n in 0.0..1e9 } }
+            if (numbers.take(3).all { it != null }) shown.keep(numbers.joinToString("/") { it?.let(Math::round)?.toString() ?: "-" })
         }
     }
 
     /** [captured] is how the pictures came from the screen since the last time, see [Pace]. */
-    fun add(next: Reading, captured: String = "") {
+    fun add(next: Reading, captured: Pace.Sample? = null) {
         // A changed encoder starts its own totals.
         val before = last?.takeIf { it.encoder == next.encoder && it.frames <= next.frames }
         val frames = next.frames - (before?.frames ?: 0)
-        flow = if (before == null || captured.isEmpty()) null else JSONObject().put("k", "flow")
-            .put("screen", captured.substringBefore('/').toIntOrNull()).put("sent", frames).put("limit", next.limit).apply {
+        if (next.width > 0 && next.height > 0) sized = next
+        flow = if (before == null || captured == null) null else JSONObject().put("k", "flow")
+            .put("index", ++index).put("screen", captured.count).put("sent", frames).put("limit", next.limit).apply {
                 if (frames > 0) put("encodeMs", Math.round((next.encodeSeconds - before.encodeSeconds) * 10000 / frames) / 10.0)
                 if (next.packets > before.packets) put("waitMs", Math.round((next.waitSeconds - before.waitSeconds) * 10000 / (next.packets - before.packets)) / 10.0)
             }
         if (frames > 0) encode += (next.encodeSeconds - (before?.encodeSeconds ?: 0.0)) * 1000 / frames
         if (before != null) {
-            if (captured.isNotEmpty()) seconds.keep("$captured/$frames")
             val seconds = next.atSeconds - before.atSeconds
+            if (captured != null) with(captured) {
+                val size = if (next.width > 0 && next.height > 0) "${next.width}x${next.height}" else "-"
+                this@Speed.seconds.keep(listOf(index, Math.round(seconds * 1000), count, gapMs, sourceGapMs, ageMs, heldMs, paintMs,
+                    repeats, selected, frames, flow?.opt("encodeMs") ?: "-", flow?.opt("waitMs") ?: "-", size).joinToString("/"))
+            }
             if (frames > 0 && seconds > 0) rate += (next.bytes - before.bytes) * 8 / seconds / 1e6
             if (frames > 0) qp += (next.qp - before.qp).toDouble() / frames
             if (next.packets > before.packets) wait += (next.waitSeconds - before.waitSeconds) * 1000 / (next.packets - before.packets)
@@ -81,15 +88,16 @@ class Speed {
         fun tenth(value: Double) = Math.round(value * 10) / 10.0
         fun middle(values: List<Double>) = if (values.isEmpty()) null else tenth(median(values))
         return JSONObject().put("codec", end.codec).put("encoder", end.encoder).put("hardware", end.hardware)
-            .put("width", end.width).put("height", end.height).put("framesPerSecond", Math.round(perSecond))
+            // WebRTC may stop reporting size on a still screen. Keep the last complete pair, or zero if none was ever reported.
+            .put("width", sized?.width ?: 0).put("height", sized?.height ?: 0).put("framesPerSecond", Math.round(perSecond))
             .put("encodeMs", tenth(median(encode))).put("encodeWorstMs", tenth(encode.max()))
             .put("roundTripMs", middle(roundTrip)).put("relayed", end.relayed)
             .put("kind", end.kind).put("limitedBy", end.limit)
             .put("mbps", middle(rate)).put("sendWaitMs", middle(wait)).put("qp", middle(qp)).put("viewer", viewer).put("disorder", disorder)
             .put("paintMs", Waits.painted.summary()?.first?.let(::tenth)).put("paintWorstMs", Waits.painted.summary()?.second?.let(::tenth))
             .put("readMs", Waits.read.summary()?.first?.let(::tenth)).put("readWorstMs", Waits.read.summary()?.second?.let(::tenth))
-            .put("perSecond: pictures from the screen/longest gap ms/pictures encoded", seconds.joinToString(" "))
-            .put("perSecond at the viewer: pictures shown/mean gap ms/spread of the gaps ms", shown.joinToString(" "))
+            .put("perSecond: index/ms/callbacks/max gap ms/max source gap ms/age ms/max held ms/max paint ms/repeats/selected/encoded/encode ms/send wait ms/size", seconds.joinToString(" "))
+            .put("perSecond at the viewer: decoded/mean gap ms/spread ms/latest index/ms/all packets/video received/presented/freezes/dropped", shown.joinToString(" "))
     }
 
     private fun median(values: List<Double>) = values.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }

@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.os.Looper
 import com.lkjsxc.akebono.media.Codecs
 import com.lkjsxc.akebono.media.Late
+import com.lkjsxc.akebono.media.Pace
 import com.lkjsxc.akebono.media.PlaybackSound
 import com.lkjsxc.akebono.media.Quality
 import com.lkjsxc.akebono.media.ScreenSource
@@ -35,7 +36,9 @@ import org.webrtc.HardwareVideoEncoderFactory
 import org.webrtc.MediaConstraints
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
+import org.webrtc.YuvConverter
 import org.webrtc.audio.JavaAudioDeviceModule
 import org.webrtc.promptEncoders
 
@@ -112,7 +115,8 @@ class HostService : Service(), Relays.Listener, Session.Host {
     /** An encoder has sent pictures out of their order. From then on, until akebono is turned off, only what cannot do that. */
     @Volatile private var plain = false
     override val metered get() = soft.isEmpty() && getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
-    private lateinit var observer: org.webrtc.CapturerObserver
+    private lateinit var source: VideoSource
+    private val pace = Pace()
     internal var projection: MediaProjection? = null
         private set
     internal var screen: ScreenSource? = null
@@ -139,7 +143,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
             .createInitializationOptions())
         if (BuildConfig.DEBUG) org.webrtc.Logging.enableLogToDebugOutput(org.webrtc.Logging.Severity.LS_INFO)
         egl = EglBase.create()
-        helper = SurfaceTextureHelper.create("akebono-screen", egl.eglBaseContext)
+        helper = SurfaceTextureHelper.create("akebono-screen", egl.eglBaseContext, false, YuvConverter(), pace)
         adm = JavaAudioDeviceModule.builder(this).setSampleRate(PlaybackSound.RATE).setUseStereoInput(true)
             .setUseHardwareAcousticEchoCanceler(false).setUseHardwareNoiseSuppressor(false)
             .setAudioBufferCallback(sound).createAudioDeviceModule()
@@ -151,8 +155,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
             })
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
         // Not as a screencast: WebRTC then sends no faster than the picture's average rate, and packets wait in the phone (59 ms instead of 9).
-        val source = factory.createVideoSource(false)
-        observer = source.capturerObserver
+        source = factory.createVideoSource(false)
         video = factory.createVideoTrack("screen", source)
         val plain = MediaConstraints().apply {
             for (name in listOf("googEchoCancellation", "googAutoGainControl", "googNoiseSuppression", "googHighpassFilter")) {
@@ -180,12 +183,12 @@ class HostService : Service(), Relays.Listener, Session.Host {
 
     private val measure = object : Runnable {
         override fun run() {
-            val captured = screen?.pace?.take() ?: ""
+            val captured = screen?.let { pace.take() }
             // Where Android let the whole app stand still, those seconds had no pictures.
             val now = android.os.SystemClock.elapsedRealtime()
             if (ran > 0) repeat(((now - ran) / 1000 - 1).coerceIn(0, 20).toInt()) { past.addLast(0) }
             ran = now
-            past.addLast(captured.substringBefore('/').toIntOrNull() ?: 0)
+            past.addLast(captured?.count ?: 0)
             while (past.size > 20) past.removeFirst()
             sessions.values.filter { it.live }.forEach { it.measure(captured, past.toList()) }
             main.postDelayed(this, 1000)
@@ -261,7 +264,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
             override fun onStop() { if (projection === granted) stopSharing() }
         }, main)
         projection = granted
-        screen = ScreenSource(this, granted, helper, observer, { quality.side }) { x, y -> soft.isNotEmpty() || Codecs.able(hardware, quality.fps)(x, y) }.also { it.start() }
+        screen = ScreenSource(this, granted, helper, source, pace, quality) { x, y -> soft.isNotEmpty() || Codecs.able(hardware, quality.fps)(x, y) }.also { it.start() }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             runCatching { sound.start(granted) }.onFailure { android.util.Log.w("akebono", "No playback sound", it) }
         }
@@ -478,7 +481,7 @@ class HostService : Service(), Relays.Listener, Session.Host {
         sessions.values.forEach { keepSpeed(it); it.end(); ControlService.instance?.forget(it); it.close() }
         sessions.clear()
         stopSharing()
-        video.dispose(); audio.dispose(); factory.dispose(); adm.release(); helper.dispose(); egl.release()
+        video.dispose(); source.dispose(); audio.dispose(); factory.dispose(); adm.release(); helper.dispose(); egl.release()
         getSystemService(NotificationManager::class.java).cancelAll()
         state = HostState()
     }

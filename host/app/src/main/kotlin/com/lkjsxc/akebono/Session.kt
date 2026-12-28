@@ -5,6 +5,7 @@ import com.lkjsxc.akebono.media.Ceiling
 import com.lkjsxc.akebono.media.Codecs
 import com.lkjsxc.akebono.media.MediaTiming
 import com.lkjsxc.akebono.media.Quality
+import com.lkjsxc.akebono.media.Pace
 import com.lkjsxc.akebono.media.Speed
 import com.lkjsxc.akebono.media.Waits
 import org.json.JSONArray
@@ -256,7 +257,7 @@ class Session(val peer: String, val room: Room, val owner: String?, private val 
     val speed = Speed()
 
     /** [captured] is how the pictures came from the screen in the last second, and [past] how many in each of the seconds up to it. */
-    fun measure(captured: String = "", past: List<Int> = emptyList()) {
+    fun measure(captured: Pace.Sample? = null, past: List<Int> = emptyList()) {
         connection?.getStats { stats -> Speed.reading(stats)?.let { host.post { if (live) {
             speed.add(it, captured); hurry(it); allow(it)
             speed.flow?.let { flow -> tell(flow.put("most", host.quality.fps).put("past", JSONArray(past))) }

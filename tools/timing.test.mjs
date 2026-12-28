@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backward, lateness, pace, intervals, hostTiming, splitInput } from '../web/timing.js';
+import { backward, lateness, pace, measured, intervals, hostTiming, splitInput } from '../web/timing.js';
+
+test('keep empty decoder intervals distinct from silence, counter resets and missing reports', () => {
+  const start = { at: 420, arrived: 10, framesReceived: 3, framesDecoded: 0, freezeCount: 2, framesDropped: 2 };
+  const end = { ...start, at: 1440, arrived: 65, framesReceived: 5, freezeCount: 3, framesDropped: 1 };
+  assert.deepEqual(measured(start, end, 11), [0, 0, 0, 11, 1020, 55, 2, undefined, 1, undefined]);
+  assert.deepEqual(measured(end, { ...end, at: 2460 }, 11), [0, 0, 0, 11, 1020, 0, 0, undefined, 0, 0]);
+  assert.equal(measured({ ...start, presented: 8 }, { ...end, presented: 68 }, 12)[7], 60);
+});
 
 test('use interval deltas and the matching packet, frame or jitter count', () => {
   const start = {

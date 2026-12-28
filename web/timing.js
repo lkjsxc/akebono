@@ -55,6 +55,16 @@ export function pace(start, end) {
   return [count, Math.round(1000 * mean), Math.round(1000 * spread)];
 }
 
+// A row for Speed.kt. The last device sample heard here identifies nearby intervals even when the two histories
+// start and finish at different times. It can be stale during a break. The packet count includes sound.
+export function measured(start, end, index) {
+  const change = key => {
+    const n = end[key] - start[key];
+    return n >= 0 ? Math.round(n) : undefined;
+  };
+  return [...pace(start, end), index, ...['at', 'arrived', 'framesReceived', 'presented', 'freezeCount', 'framesDropped'].map(change)];
+}
+
 // The time from a picture's capture on the device until it is decoded here, once a second. What a person sees comes 10 to 20 ms later still, which
 // drawing takes at both ends (tools/game.mjs, saidMs beside glassMs). The device says now and then what its clock shows, and the browser which
 // moment of that clock it plays. The quickest of these messages in the last half minute tells the two clocks apart, but for its own way here: half a
