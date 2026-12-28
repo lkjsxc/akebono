@@ -7,7 +7,7 @@ const behind = (after, before, share = .15) => before - after > Math.max(6, befo
 
 export function flow() {
   const device = [], here = [];
-  let before, ticked, arrived, gap, told, said, once, settled = 0;
+  let before, ticked, checked, arrived, slept = false, gap, told, said, once, settled = 0;
 
   /** What the device says of its last second, see Speed.kt. Times are in ms, by this page's clock. */
   const hear = (m, now) => {
@@ -17,17 +17,21 @@ export function flow() {
     if (Array.isArray(m.past)) told = { at: now, past: m.past.filter(Number.isFinite) };
   };
 
+  /** Every second, connected or not. Where it is late this page slept or hung: nobody looked meanwhile, so nothing is known of the network then. */
+  const awake = now => { if (now - ticked > 1900) slept = true; ticked = now; };
+
   /** One second here: the browser's totals (timing.js), the round trip, and how many pictures the page saw shown. Another connection starts new totals. */
   const second = (v, trip, shown, now) => {
     const last = before?.of === v.of ? before : undefined;
-    before = v;
     const came = v.arrived - (last?.arrived ?? 0);
-    // This side slept or hung: nobody looked meanwhile, so nothing is known of the network then.
-    const slept = ticked !== undefined && now - ticked > 1900;
-    ticked = now;
+    awake(now);
+    if (last && now - checked > 1900) slept = true;
+    // Between two connections nobody counts. That belongs to a break which had begun before; a device that only begins anew makes none.
+    if (arrived !== undefined && (slept || before && !last && checked - arrived <= 1900)) arrived = now;
+    checked = now;
     // Sound comes all the time, also from a still and silent device. So where nothing comes, the way is cut, or the device has stopped.
     if (came > 0) {
-      if (!slept && arrived !== undefined && now - arrived > 1900) gap = { at: Date.now() - (now - arrived), end: now, seconds: Math.round((now - arrived) / 1000) - 1 || 1 };
+      if (arrived !== undefined && now - arrived > 1900) gap = { at: Date.now() - (now - arrived), end: now, seconds: Math.round((now - arrived) / 1000) - 1 || 1 };
       arrived = now;
     }
     if (gap && !gap.known && told?.at > gap.end) {
@@ -36,8 +40,9 @@ export function flow() {
       gap.busy = during.length > 0 && during.filter(n => n >= 5).length >= during.length / 2;
       gap.known = since >= 2;
     }
-    if (!last || slept) { settled = 0; here.length = 0; }
-    if (!last || slept || !(v.at > last.at)) return;
+    before = v;
+    if (!last || slept) { settled = 0; here.length = 0; slept = false; return; }
+    if (!(v.at > last.at)) return;
     settled++;
     const rate = 1000 / (v.at - last.at), each = (time, count) => { const n = v[count] - last[count]; return n > 0 ? 1000 * (v[time] - last[time]) / n : undefined; };
     const [, beat, spread] = pace(last, v);
@@ -80,5 +85,5 @@ export function flow() {
     const phone = now - (device.at(-1)?.at ?? -Infinity) < 2500 ? device.at(-1) : {}, mine = said === 'silent' ? { came: 0 } : here.at(-1) ?? {};
     return { slow: said, ...phone, ...mine, gap };
   };
-  return { hear, second, view };
+  return { hear, awake, second, view };
 }

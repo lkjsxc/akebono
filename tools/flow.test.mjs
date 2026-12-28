@@ -89,6 +89,12 @@ test('this side’s own sleep is no break of the network', () => {
   assert.deepEqual([gap, slow], [undefined, 'even']);
 });
 
+test('a sleep is not added to the break that follows it', () => {
+  const none = { came: 0, sound: 0, tells: false };
+  const { gap } = run([...times(6, {}), { ...none, sleeps: 10 }, ...times(3, none), ...times(6, {})]);
+  assert.equal(gap.seconds, 3);
+});
+
 test('a wait the person chose is not the network’s', () => {
   assert.equal(run(times(6, { bufferMs: 200, hold: 200 })).slow, 'even');
   assert.equal(run(times(6, { bufferMs: 200 })).slow, 'network');

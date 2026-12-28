@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 const video = $('screen'), glass = $('glass'), keys = $('keys');
 const query = new URLSearchParams(location.search);
 let link, retry, attempt = 0, state = {}, current, painted = 0;
-const speed = flow();
+let speed = flow();
 // Browsers do not tell a hidden page of its pictures.
 let away = document.hidden;
 document.addEventListener('visibilitychange', () => { away = true; });
@@ -41,6 +41,7 @@ function stop() {
 
 async function list() {
   stop();
+  speed = flow(); // The next device reports for itself, and a wait on this page is no break.
   history.replaceState(null, '', location.pathname + location.search);
   const known = (await hosts.all()).sort((a, b) => b.seen - a.seen);
   const label = host => host.name || words.device;
@@ -125,6 +126,7 @@ function remember(id, more) {
 
 // Any page can link here, and whoever types into a screen should know whose it is.
 async function meet(host, secret) {
+  speed = flow();
   if ((await hosts.all()).some(known => known.id === host)) return connect(host, secret);
   stop();
   door('meet', .3, { action: words.connect, run: () => connect(host, secret) });
@@ -288,7 +290,7 @@ function gauge() {
 }
 $('speed').hidden = !globalThis.localStorage?.speed;
 gauge();
-setInterval(gauge, 1000);
+setInterval(() => { speed.awake(performance.now()); gauge(); }, 1000);
 $('per').textContent = words.step.per;
 
 if (query.has('measure')) import('./measure.js').then(m => { window.measure = (n, gap) => m.measure(link, video, n, gap); window.hear = () => m.hear(link); window.link = () => link; });
