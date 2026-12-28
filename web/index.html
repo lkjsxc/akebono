@@ -40,10 +40,12 @@
     <hr>
     <button data-do="keyboard"><svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10h.01M12 10h.01M17 10h.01M8.500 14h7"/></svg><span></span></button>
     <button data-do="sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10z"/><path class="on" d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="off" d="M16 10l4 4M20 10l-4 4"/></svg><span></span></button>
+    <button data-do="hide"><svg viewBox="0 0 24 24"><path d="M19 5v14M4.500 12H15M11 8l4 4-4 4"/></svg><span></span></button>
     <button data-do="full"><svg viewBox="0 0 24 24"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"/></svg><span></span></button>
     <button data-do="leave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg><span></span></button>
     <button data-do="speed" aria-pressed="false" aria-controls="speed"><output id="delay"></output><span></span></button>
   </nav>
+  <button id="show" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
   <textarea id="keys" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
 </section>
 </body>

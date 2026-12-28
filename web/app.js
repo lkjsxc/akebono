@@ -234,11 +234,25 @@ $('dock').addEventListener('click', event => {
   if (['back', 'home', 'recents'].includes(what)) link.send({ k: 'go', to: what });
   if (what === 'keyboard') document.activeElement === keys && !matchMedia('(pointer: fine)').matches ? keys.blur() : keys.focus({ preventScroll: true });
   if (what === 'sound') sound(video.muted);
+  if (what === 'hide') tuck(true);
   if (what === 'full') document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.();
   if (what === 'speed') { $('speed').hidden = !$('speed').hidden; localStorage.speed = $('speed').hidden ? '' : 1; gauge(); }
   if (what === 'leave') link.close('left');
 });
-$('dock').addEventListener('pointerdown', event => event.preventDefault()); // Keep the keyboard open.
+for (const id of ['dock', 'show']) $(id).addEventListener('pointerdown', event => event.preventDefault()); // Keep the keyboard open.
+
+// The buttons can be put away, here and for the next time. A strip stays beside the picture, never on it, and brings them back.
+function tuck(gone) {
+  const from = gone ? $('dock') : $('show'), focused = from.contains(document.activeElement);
+  $('stage').classList.toggle('tucked', gone);
+  $('show').hidden = !gone;
+  if (globalThis.localStorage) localStorage.tucked = gone ? 1 : '';
+  if (focused) (gone ? $('show') : $('dock').querySelector('[data-do=hide]')).focus();
+}
+$('show').title = words.show;
+$('show').setAttribute('aria-label', words.show);
+$('show').onclick = () => tuck(false);
+if (globalThis.localStorage?.tucked) tuck(true);
 
 // In full screen the picture has the whole display. The buttons come when the pointer nears their edge, and a resting pointer goes.
 let resting;

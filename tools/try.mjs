@@ -182,6 +182,21 @@ await check('turning the device turns the picture', async () => {
 turn(0);
 await sleep(2000);
 
+await check('the buttons go, stay away after a reload, and come back; a tap still lands', async () => {
+  const wide = () => page.evaluate(() => [document.querySelector('#glass'), document.querySelector('#dock')].map(e => Math.round(e.getBoundingClientRect().width)));
+  const before = await wide();
+  await page.click('[data-do=hide]');
+  await visit(url); await live(); await sleep(1500);
+  const away = await wide();
+  fresh();
+  await page.mouse.click(...await at(.25, .6)); await sleep(700);
+  const first = log().find(e => e.k === 'touch')?.p[0];
+  await page.screenshot({ path: `${out}-hidden.png` });
+  await page.click('#show');
+  const after = await wide();
+  return [before[1] > 0 && away[1] === 0 && after[1] === before[1] && first && Math.abs(first[0] / W - .25) < .01 && Math.abs(first[1] / H - .6) < .01, { before, away, after, at: first }];
+});
+
 await check('Home and Back', async () => {
   const front = () => adb('shell', 'dumpsys', 'activity', 'activities').match(/topResumedActivity=ActivityRecord\{(\d+) \S+ (\S+)/)?.slice(1) ?? [];
   await page.click('[data-do=home]'); await sleep(1500);

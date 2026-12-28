@@ -23,7 +23,7 @@ const en = {
   watchOnly: 'View-only mode. iOS does not permit remote control.',
   watchAsleep: 'Screen sharing is not active. Open akebono on the device to start sharing.',
   own: 'Connected. For security, akebono’s own screens cannot be controlled remotely. Select “Home” to continue.',
-  back: 'Back', home: 'Home', recents: 'Recents', keyboard: 'Keyboard', sound: 'Audio', full: 'Full screen', leave: 'Disconnect',
+  back: 'Back', home: 'Home', recents: 'Recents', keyboard: 'Keyboard', sound: 'Audio', hide: 'Hide', show: 'Show controls', full: 'Full screen', leave: 'Disconnect',
   late: 'Delay', trip: 'Round trip', direct: 'Direct', relay: 'Relay', speed: 'Stats',
   slow: {
     wait: 'Measuring…', even: 'No bottleneck detected', few: 'Low frame rate on device', still: 'No screen changes', device: 'Bottleneck: device', here: `Bottleneck: ${computer ? 'this computer' : 'this browser'}`,
@@ -62,7 +62,7 @@ const ja = {
   watchOnly: '表示専用モードです。iOSではリモート操作が許可されていません。',
   watchAsleep: '画面共有が開始されていません。端末で akebono を開き、画面共有を開始してください。',
   own: '接続しました。セキュリティのため、akebono 自体の画面はリモート操作できません。「ホーム」を選択すると続行できます。',
-  back: '戻る', home: 'ホーム', recents: '履歴', keyboard: 'キーボード', sound: '音声', full: '全画面', leave: '切断',
+  back: '戻る', home: 'ホーム', recents: '履歴', keyboard: 'キーボード', sound: '音声', hide: '非表示', show: '操作ボタンを表示', full: '全画面', leave: '切断',
   late: '遅延', trip: '往復', direct: '直接', relay: '中継', speed: '統計',
   slow: {
     wait: '測定中…', even: '顕著な遅延なし', few: '端末側のフレームレート低下', still: '画面変化なし', device: 'ボトルネック: 端末', here: `ボトルネック: ${computer ? 'このPC' : 'このブラウザー'}`,

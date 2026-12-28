@@ -4,7 +4,7 @@ import test, { mock } from 'node:test';
 // The page without a browser: just enough of one for app.js, link.js and relays.js, and a relay that answers nothing.
 const element = () => {
   const own = { style: { setProperty() {} }, classList: { add() {}, remove() {}, toggle() {} }, dataset: {}, hidden: false };
-  return Object.assign(own, { querySelectorAll: () => [], querySelector: element, addEventListener() {}, setAttribute() {}, append() {}, blur() {}, focus() {}, replaceChildren(...all) { own.children = all; } });
+  return Object.assign(own, { querySelectorAll: () => [], querySelector: element, contains: () => false, addEventListener(type, run) { own[type] = run; }, setAttribute() {}, append() {}, blur() {}, focus() {}, replaceChildren(...all) { own.children = all; } });
 };
 const elements = new Map(), heard = new Map(), said = [];
 const $ = id => elements.get(id) ?? elements.set(id, element()).get(id);
@@ -37,8 +37,17 @@ const pass = async ms => { for (let i = 0; i <= ms; i += 250) { await new Promis
 const { b64, Link } = await import('../web/link.js'), { openRoom, roomOf } = await import('../web/relays.js'), { words } = await import('../web/words.js');
 const host = 'a'.repeat(26);
 stores.hosts.set(host, { id: host, name: 'Phone', seen: 1, room: b64(new Uint8Array(32)) });
+globalThis.localStorage = { tucked: '1' };
 await import('../web/app.js');
 const go = hash => { location.hash = hash; heard.get('hashchange')(); };
+
+test('buttons put away last time are away, and showing or hiding them is remembered', () => {
+  assert.equal($('show').hidden, false);
+  $('show').onclick();
+  assert.deepEqual([$('show').hidden, localStorage.tucked], [true, '']);
+  $('dock').click({ target: { closest: () => ({ dataset: { do: 'hide' } }) } });
+  assert.deepEqual([$('show').hidden, localStorage.tucked], [false, 1]);
+});
 
 test('“All devices” stays, though an attempt was under way', async () => {
   go(`#${host}`);

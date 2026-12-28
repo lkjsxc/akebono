@@ -42,6 +42,12 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
 #dock svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #dock [aria-pressed=true] .off, #dock [aria-pressed=false] .on { display: none; }
 #dock [aria-pressed=false][data-do=sound] { color: #f0907f; }
+/* The buttons put away: a strip in their place, as long as the picture is high. */
+#show { flex: none; display: grid; place-items: center; width: 28px; padding: 0 env(safe-area-inset-right) 0 0; box-sizing: content-box; color: #aab2c8; }
+#show svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#show:hover { background: #ffffff14; color: #fff; }
+#show:focus-visible { outline-offset: -3px; }
+#stage.tucked:not(:fullscreen) #dock, #stage:fullscreen :is(#show, [data-do=hide]) { display: none; }
 /* A device that can only be watched has no use for keys. */
 #stage.watch :is([data-do=back], [data-do=home], [data-do=recents], [data-do=keyboard], #dock hr) { display: none; }
 #dock [data-do=speed] { margin-top: 10px; }
@@ -71,6 +77,8 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
   #dock hr, #dock [data-do=speed], #speed { display: none; }
   #dock button { flex: 1 0 auto; padding: 7px 0; font-size: 11px; white-space: nowrap; }
   :lang(ja) #dock button { font-size: 10px; }
+  #show { width: auto; height: 28px; padding: 0 0 env(safe-area-inset-bottom); }
+  #show svg, #dock [data-do=hide] svg { rotate: 90deg; }
 }
 /* A phone on its side: every control stays in reach, so the names give way. They remain for screen readers. */
 @media (max-height: 560px) and (min-aspect-ratio: 1/1) {
@@ -81,6 +89,10 @@ h1 { font-size: clamp(30px, 6vw, 42px); line-height: 1.2; font-weight: 600; lett
   #dock [data-do=leave] { margin-top: 10px; }
   #dock [data-do=leave] span { position: static; width: auto; height: auto; clip-path: none; }
   #dock [data-do=speed], #speed { display: none; }
+}
+/* The narrowest phones: the longer English names give way in the same manner. */
+@media (max-width: 350px) and (max-aspect-ratio: 1/1) {
+  :lang(en) #dock button:not([data-do=leave]) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (prefers-reduced-motion: reduce) { #sky i { transition: none; } }
 /* Full screen: nothing beside the picture. */
