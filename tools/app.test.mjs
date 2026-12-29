@@ -16,7 +16,8 @@ globalThis.history = { replaceState: (_, __, to) => { location.hash = to.include
 globalThis.addEventListener = (type, run) => heard.set(type, run);
 globalThis.sessionStorage = {};
 globalThis.MediaStream = class {};
-globalThis.WebSocket = class { readyState = 1; send(m) { m = JSON.parse(m); if (m[0] === 'EVENT') said.push(m[1].tags[0][1]); } };
+let device; // Hears what the page says, and may answer.
+globalThis.WebSocket = class { readyState = 1; send(m) { m = JSON.parse(m); if (m[0] === 'EVENT') { said.push(m[1].tags[0][1]); device?.(this, m[1]); } if (m[0] === 'REQ') this.asked = m[1]; } };
 const stores = { keys: new Map(), hosts: new Map() };
 globalThis.indexedDB = { open() {
   const open = { result: { close() {}, transaction() {
@@ -69,6 +70,52 @@ test('a link opened while the device is unreachable is still tried afterwards', 
   assert(said.length && said.includes(topic));
 });
 
+test('an attempt whose device falls silent after its answer ends, and the next one begins', async () => {
+  const text = new TextEncoder(), ec = { name: 'ECDSA', namedCurve: 'P-256' }, digest = async bytes => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const pair = await crypto.subtle.generateKey(ec, true, ['sign', 'verify']), key = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
+  const bits = [...await digest(key)].map(n => n.toString(2).padStart(8, '0')).join('');
+  const id = bits.slice(0, 130).match(/.{5}/g).map(five => 'abcdefghijklmnopqrstuvwxyz234567'[parseInt(five, 2)]).join('');
+  const box = await openRoom(new Uint8Array(32).fill(7)), own = await box.topic('host'), viewers = new Map(), events = new Set();
+  const signed = async (...parts) => b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, pair.privateKey, text.encode(parts.join('\n'))));
+  let answers = 0;
+  device = async (socket, { id: event, tags, content }) => {
+    if (tags[0][1] !== own || events.has(event)) return;
+    events.add(event);
+    const { p, b } = await box.unseal(own, content), topic = await box.topic(p);
+    const reply = async body => socket.onmessage({ data: JSON.stringify(['EVENT', socket.asked, { id: `${topic}${body.k}`, tags: [['x', topic]], content: await box.seal(topic, { b: [body] }) }]) });
+    for (const m of b) {
+      if (m.k === 'hello' && !viewers.has(p)) {
+        viewers.set(p, m);
+        await reply({ k: 'challenge', key: b64(key), nonce: 'n', hold: 0, sig: await signed('akebono-challenge-v1', m.nonce, 'n', m.key) });
+      }
+      // Then its network goes, before it could send its addresses.
+      if (m.k === 'offer') {
+        const { nonce, key } = viewers.get(p);
+        await reply({ k: 'answer', sdp: 'answer', sig: await signed('akebono-answer-v1', nonce, 'n', key, b64(await digest(text.encode('answer')))) });
+        answers++;
+      }
+    }
+  };
+  globalThis.RTCPeerConnection = class {
+    connectionState = 'new'; // And so it stays, as in Chromium.
+    addTransceiver() { return {}; }
+    createDataChannel() { return {}; }
+    async createOffer() { return { type: 'offer', sdp: 'offer' }; }
+    async setRemoteDescription() {}
+    close() {}
+  };
+  stores.hosts.set(id, { id, name: 'Phone', seen: 1, room: b64(new Uint8Array(32).fill(7)) });
+  go(`#${id}`);
+  await pass(5000);
+  assert.deepEqual([viewers.size, answers, $('title').textContent], [1, 1, words.connecting]);
+  await pass(60000);
+  assert(viewers.size > 1);
+  device = undefined;
+  go('');
+  stores.hosts.delete(id);
+  await pass(500);
+});
+
 // What the page says of the speed. The connection is made up, the counting and reporting are the real ones. The clock is stood on by hand.
 const other = 'b'.repeat(26), start = Link.prototype.start;
 let clock = 1e6, mine, frames;
@@ -114,6 +161,20 @@ test('a break that ends in a new connection is remembered; a device that only be
   assert.equal($('gap').hidden, false);
   assert.match($('gap').textContent, /about 1[78] s.*so the cause was the network/);
   mine.close('left');
+});
+
+test('a connection that comes back by itself keeps the picture it shows', async () => {
+  let shown = 0;
+  Object.defineProperty($('screen'), 'srcObject', { configurable: true, set() { shown++; } });
+  await open(host);
+  assert.equal(shown, 1);
+  mine.say('lost');
+  assert.equal($('notice').textContent, words.lost);
+  mine.up();
+  assert.equal($('notice').hidden, true);
+  assert.equal(shown, 1); // Attached again, it would stay black until the device's screen changes.
+  mine.close('left');
+  delete $('screen').srcObject;
 });
 
 test('what one device said is not held against another', async () => {

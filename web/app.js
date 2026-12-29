@@ -76,10 +76,14 @@ function connect(host, secret) {
     remember(host, {});
     $('door').hidden = true;
     $('stage').hidden = false;
-    video.srcObject = mine.stream;
-    video.play().catch(() => {});
-    unstick(mine);
-    if (!mine.watched) { mine.watched = true; watch(mine); }
+    // Not again when a connection comes back by itself: that empties the picture, and a still screen sends no other.
+    if (!mine.watched) {
+      mine.watched = true;
+      video.srcObject = mine.stream;
+      video.play().catch(() => {});
+      unstick(mine);
+      watch(mine);
+    }
     if (matchMedia('(pointer: fine)').matches) keys.focus({ preventScroll: true });
     notice();
   });

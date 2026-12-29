@@ -125,15 +125,15 @@ export class Link extends EventTarget {
         this.within(15000);
       } else if (body.k === 'refused') this.close(body.why);
       else if (!mine) return;
-      else if (body.k === 'wait') { this.within(330000); if (!this.answered) this.say('wait'); }
+      else if (body.k === 'wait' && !this.answered) { this.within(330000); this.say('wait'); }
       // The host knows us and lends its relay, if it has one. Only from here on are addresses looked up and sent.
       else if (body.k === 'servers') {
         if (!await proven(body.sig, 'akebono-servers-v1', nonce, hostNonce, me.key, await digest(body.ice))) return this.close('proof');
         this.pc.setConfiguration({ ...this.pc.getConfiguration(), iceServers: JSON.parse(body.ice) });
         await this.pc.setLocalDescription(this.offered);
-          } else if (body.k === 'answer') {
+      } else if (body.k === 'answer' && !this.answered) {
         if (!await proven(body.sig, 'akebono-answer-v1', nonce, hostNonce, me.key, await digest(body.sdp))) return this.close('proof');
-        clearTimeout(this.timer);
+        this.within(30000, 'failed'); // Where none of the device's addresses arrive, WebRTC itself never gives up.
         this.say('paired', this.kept); // Now, not once connected: the link is used up either way.
         await this.pc.setRemoteDescription({ type: 'answer', sdp: body.sdp });
         this.answered = true;
@@ -191,7 +191,7 @@ export class Link extends EventTarget {
   }
 
   // Also when a connection comes back by itself. What counts and reports goes on through that, and must not run twice.
-  up() { const again = this.live; this.live = true; this.say('live'); if (!again) { this.report(); this.check(); } }
+  up() { clearTimeout(this.timer); const again = this.live; this.live = true; this.say('live'); if (!again) { this.report(); this.check(); } }
 
   // A browser offers H.265 because its graphics chip says it can. Where pictures come and none can be shown, this tab does without.
   async check() {
