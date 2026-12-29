@@ -1,6 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backward, lateness, pace, measured, intervals, hostTiming, splitInput } from '../web/timing.js';
+import { backward, lateness, pace, measured, intervals, hostTiming, viewerTiming, splitInput } from '../web/timing.js';
+
+test('read the first video and count all inbound packets in one pass, including sound', async () => {
+  const stats = new Map();
+  for (let i = 0; i < 100; i++) stats.set(i, { type: 'inbound-rtp', kind: 'audio', packetsReceived: 1 });
+  stats.set(0, { type: 'outbound-rtp', kind: 'video', packetsReceived: 1000 });
+  stats.set(1, { type: 'remote-outbound-rtp', timestamp: 70, remoteTimestamp: 50 });
+  stats.set(2, { type: 'codec', mimeType: 'video/H264' });
+  stats.set(89, { type: 'inbound-rtp', kind: 'video', packetsReceived: 5, remoteId: 1, codecId: 2 });
+  stats.set(90, { type: 'inbound-rtp', kind: 'audio' });
+  stats.set(91, { type: 'inbound-rtp', kind: 'video', packetsReceived: 7 });
+  let visits = 0, calls = 0;
+  stats.values = function* () {
+    for (const row of Map.prototype.values.call(this)) { visits++; yield row; }
+  };
+  const row = await viewerTiming({ getStats: async () => { calls++; return stats; } });
+  assert.equal(row.packetsReceived, 5);
+  assert.equal(row.arrived, 94 + 5 + 7);
+  assert.equal(row.apart, 20);
+  assert.equal(row.codec, 'video/H264');
+  assert.equal(calls, 1);
+  assert.equal(visits, 100);
+});
+
+test('video first or last gives the same timing with missing counters and reports', async () => {
+  const video = { type: 'inbound-rtp', kind: 'video', timestamp: 12 };
+  const audio = { type: 'inbound-rtp', kind: 'audio', packetsReceived: 3 };
+  const timing = rows => viewerTiming({ getStats: async () => new Map(rows.entries()) });
+  const first = await timing([video, audio]);
+  assert.deepEqual(await timing([audio, video]), first);
+  assert.equal(first.at, 12);
+  assert.equal(first.arrived, 3);
+  assert.equal(first.packetsReceived, undefined);
+  assert.equal(first.codec, undefined);
+  assert.equal(first.apart, NaN);
+  assert.equal(first.playing, NaN);
+});
+
+test('without inbound video return no timing, and propagate a failed stats request', async () => {
+  const stats = new Map([[0, { type: 'inbound-rtp', kind: 'audio', packetsReceived: 1 }]]);
+  assert.equal(await viewerTiming({ getStats: async () => stats }), undefined);
+  const error = new Error('getStats failed');
+  await assert.rejects(viewerTiming({ getStats: async () => { throw error; } }), e => e === error);
+});
 
 test('keep empty decoder intervals distinct from silence, counter resets and missing reports', () => {
   const start = { at: 420, arrived: 10, framesReceived: 3, framesDecoded: 0, freezeCount: 2, framesDropped: 2 };
