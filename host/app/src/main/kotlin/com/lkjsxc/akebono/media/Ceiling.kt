@@ -14,6 +14,8 @@ class Ceiling(private val chosen: Int = 0) {
     private var sinceSeen = 0L
     private var jammed = -9.0
     private var hold = 0.0
+    private var retryAt = 0.0
+    private var raised = false
     private var began = Double.MAX_VALUE
     private var lastTrip = 0.0
     private var slow = 0
@@ -48,17 +50,27 @@ class Ceiling(private val chosen: Int = 0) {
         val waits = queued && !starting || slow >= 2
         val loses = newlyLost > 20 && newlyLost > sinceSeen / 100
         if (newlyLost > 0) { newlyLost = 0; sinceSeen = 0 }
+        val maximum = if (free) MOST else START
         if (waits || loses) {
             // Once for one jam, not again while it drains. A still picture sends little on any line, so that says nothing of what fits.
             val fits = if (now.limit == "bandwidth") minOf(mbps, sent) else mbps
             if (now.atSeconds >= jammed + 2) {
                 mbps = maxOf(LEAST, fits * .8)
-                // Trying for more is itself felt as a stutter, so each jam doubles the wait before the next attempt.
-                hold = if (hold == 0.0) HOLD else minOf(hold * 2, 64.0)
+                // Back off longer only if we tried a higher rate. Otherwise a second queue during
+                // the wait could keep restarting a minute's delay even at the lowest rate.
+                if (raised || hold == 0.0) {
+                    hold = if (hold == 0.0) HOLD else minOf(hold * 2, 64.0)
+                    retryAt = now.atSeconds + hold
+                    raised = false
+                }
             }
             jammed = now.atSeconds
-        } else if (!queued && now.atSeconds >= jammed + hold && sent > mbps * .75 && (now.qp - before.qp).toDouble() / frames > FINE) mbps *= 1.15
-        mbps = mbps.coerceAtMost(if (free) MOST else START)
+            retryAt = maxOf(retryAt, jammed + HOLD)
+        } else if (!queued && now.atSeconds >= retryAt && sent > mbps * .75 && (now.qp - before.qp).toDouble() / frames > FINE) {
+            if (mbps < maximum) raised = true
+            mbps *= 1.15
+        }
+        mbps = mbps.coerceAtMost(maximum)
         return mbps
     }
 

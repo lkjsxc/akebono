@@ -39,6 +39,24 @@ class CeilingTest {
         assertTrue("$all", all.zipWithNext().count { (a, b) -> b < a } <= 4)
     }
 
+    @Test fun anotherQueueBeforeWeTryForMoreCannotDoubleTheWait() {
+        val c = Ceiling()
+        repeat(6) { c.second(3.0) }
+        // Two separate queues five seconds apart, then an open line. Neither followed a raise.
+        c.second(3.0, each = 33.0)
+        repeat(4) { c.second(3.0) }
+        c.second(3.0, each = 22.1)
+        repeat(7) { assertEquals(3.0, c.second(3.0), 0.0) }
+        assertEquals(3.45, c.second(3.0), .01)
+
+        // This time the raise failed. A later queue must neither cancel nor restart the longer wait.
+        c.second(3.0, each = 33.0)
+        repeat(4) { c.second(3.0) }
+        c.second(3.0, each = 22.1)
+        repeat(10) { assertEquals(3.0, c.second(3.0), 0.0) }
+        assertEquals(3.45, c.second(3.0), .01)
+    }
+
     @Test fun oneJamCountsOnce() {
         val c = Ceiling()
         repeat(12) { c.second(c.mbps) }

@@ -15,6 +15,7 @@ struct Ceiling {
     private var quickest = Double.infinity, lastTrip = 0.0, slow = 0
     private var lost = 0, newlyLost = 0, sinceSeen = 0
     private var jammed = -9.0, hold = 0.0, began = Double.infinity
+    private var retryAt = 0.0, raised = false
     private var way: String?
 
     init(_ chosen: Int = 0) { self.chosen = chosen; mbps = chosen > 0 ? Double(chosen) : Self.start }
@@ -45,17 +46,27 @@ struct Ceiling {
         let waits = queued && now.atSeconds > began + Self.starting || slow >= 2
         let loses = newlyLost > 20 && newlyLost > sinceSeen / 100
         if newlyLost > 0 { newlyLost = 0; sinceSeen = 0 }
+        let maximum = free ? Self.most : Self.start
         if waits || loses {
             // Once for one jam, not again while it drains. A still picture sends little on any line, so that says nothing of what fits.
             let fits = now.limit == "bandwidth" ? min(mbps, sent) : mbps
             if now.atSeconds >= jammed + 2 {
                 mbps = max(Self.least, fits * 0.8)
-                // Trying for more is itself felt as a stutter, so each jam doubles the wait before the next attempt.
-                hold = hold == 0 ? Self.firstHold : min(hold * 2, 64)
+                // Back off longer only if we tried a higher rate. Otherwise a second queue during
+                // the wait could keep restarting a minute's delay even at the lowest rate.
+                if raised || hold == 0 {
+                    hold = hold == 0 ? Self.firstHold : min(hold * 2, 64)
+                    retryAt = now.atSeconds + hold
+                    raised = false
+                }
             }
             jammed = now.atSeconds
-        } else if !queued, now.atSeconds >= jammed + hold, sent > mbps * 0.75, Double(now.qp - before.qp) / Double(frames) > Self.fine { mbps *= 1.15 }
-        mbps = min(mbps, free ? Self.most : Self.start)
+            retryAt = max(retryAt, jammed + Self.firstHold)
+        } else if !queued, now.atSeconds >= retryAt, sent > mbps * 0.75, Double(now.qp - before.qp) / Double(frames) > Self.fine {
+            if mbps < maximum { raised = true }
+            mbps *= 1.15
+        }
+        mbps = min(mbps, maximum)
         return mbps
     }
 }

@@ -52,6 +52,22 @@ final class MediaTests: XCTestCase {
         XCTAssertLessThanOrEqual(zip(all, all.dropFirst()).count { $1 < $0 }, 4, "\(all)")
     }
 
+    func testAnotherQueueBeforeWeTryForMoreCannotDoubleTheWait() {
+        var line = Line()
+        for _ in 0..<6 { line.go(3) }
+        line.go(3, each: 33)
+        for _ in 0..<4 { line.go(3) }
+        line.go(3, each: 22.1)
+        for _ in 0..<7 { XCTAssertEqual(line.go(3), 3) }
+        XCTAssertEqual(line.go(3), 3.45, accuracy: 0.01)
+
+        line.go(3, each: 33)
+        for _ in 0..<4 { line.go(3) }
+        line.go(3, each: 22.1)
+        for _ in 0..<10 { XCTAssertEqual(line.go(3), 3) }
+        XCTAssertEqual(line.go(3), 3.45, accuracy: 0.01)
+    }
+
     func testOneJamCountsOnceAndLossCountsToo() {
         var jam = Line(), loss = Line()
         for _ in 0..<12 { jam.go(); loss.go() }
