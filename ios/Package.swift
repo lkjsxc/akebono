@@ -6,7 +6,7 @@ import PackageDescription
 let package = Package(
     name: "akebono", platforms: [.macOS(.v15)],
     targets: [
-        .target(name: "akebono", path: "App", exclude: ["en.lproj", "ja.lproj", "Assets.xcassets"], sources: ["Protocol.swift", "Identity.swift", "Room.swift", "Nostr.swift", "OwnRelay.swift", "Codecs.swift", "Speed.swift", "Ceiling.swift", "Picture.swift"],
+        .target(name: "akebono", path: "App", exclude: ["en.lproj", "ja.lproj", "Assets.xcassets"], sources: ["Protocol.swift", "Identity.swift", "Room.swift", "Nostr.swift", "OwnRelay.swift", "Codecs.swift", "Speed.swift", "Ceiling.swift", "Picture.swift", "CaptureStart.swift"],
             swiftSettings: [.enableUpcomingFeature("BareSlashRegexLiterals")]), // As Xcode has it.
         .testTarget(name: "Tests", dependencies: ["akebono"], path: "Tests"),
     ],

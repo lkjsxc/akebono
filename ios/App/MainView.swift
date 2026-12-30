@@ -91,9 +91,12 @@ struct MainView: View {
         Detail(text: OwnRelay.address.isEmpty ? t("relay_none") : t("relay_set", OwnRelay.address))
         Button(t(OwnRelay.address.isEmpty ? "relay_add" : "relay_change")) { relaying = true }.buttonStyle(Pill(main: false)).padding(.top, 14)
 
-        if host.connected.isEmpty, let last = Speed.kept.first {
+        let last = host.connected.isEmpty ? Speed.kept.first : nil
+        if let last {
             Heading(text: t("speed"))
             Detail(text: measured(last))
+        }
+        if last != nil || Speed.captureFailure != nil {
             LinkButton(label: t("speed_copy")) { UIPasteboard.general.string = everything(); copied.toggle() }.sensoryFeedback(.success, trigger: copied)
         }
         Button(t("turn_off")) { host.turnOff() }.buttonStyle(Pill(main: false)).padding(.top, 36)
@@ -121,7 +124,8 @@ struct MainView: View {
         var system = utsname()
         uname(&system)
         let model = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        let about: JSON = ["device": model, "ios": UIDevice.current.systemVersion, "akebono": Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "", "connections": Speed.kept]
+        var about: JSON = ["device": model, "ios": UIDevice.current.systemVersion, "akebono": Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "", "connections": Speed.kept]
+        about["lastCaptureFailure"] = Speed.captureFailure
         return String(decoding: (try? JSONSerialization.data(withJSONObject: about, options: [.prettyPrinted, .sortedKeys])) ?? Data(), as: UTF8.self)
     }
 }

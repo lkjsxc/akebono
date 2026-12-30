@@ -34,8 +34,8 @@
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				MARKETING_VERSION = 0.6.10;
-				CURRENT_PROJECT_VERSION = 2;
+				MARKETING_VERSION = 0.6.11;
+				CURRENT_PROJECT_VERSION = 3;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				ENABLE_TESTABILITY = YES;
@@ -57,8 +57,8 @@
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				MARKETING_VERSION = 0.6.10;
-				CURRENT_PROJECT_VERSION = 2;
+				MARKETING_VERSION = 0.6.11;
+				CURRENT_PROJECT_VERSION = 3;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -76,7 +76,6 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = akebono;
-				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "akebono shows this screen to the browsers you have paired.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "akebono sends the picture straight to viewers in the same network.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -95,7 +94,6 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = akebono;
-				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "akebono shows this screen to the browsers you have paired.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "akebono sends the picture straight to viewers in the same network.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

@@ -12,7 +12,7 @@ final class Host: ObservableObject, SessionHost {
     @Published private(set) var running = false
     @Published private(set) var reachable = false
     @Published private(set) var sharing = false
-    /// The system's own question what to share is about to appear. If it goes away without an answer, one can ask again.
+    /// Waiting for the system picker, the stream or its first picture.
     @Published private(set) var starting = false
     @Published private(set) var problem: String?
     @Published private(set) var connected: [Viewer] = []
@@ -116,13 +116,22 @@ final class Host: ObservableObject, SessionHost {
         let screen = makeScreen(source, sound)
         self.screen = screen
         screen.onChange = { [weak self] in self?.tellAll() }
+        // present() takes no window or scene. Record the state at the tap, before system UI can change it.
+        let foreground = UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
         screen.start { [weak self, weak screen] result in
             guard let self, let screen, self.screen === screen else { return }
             self.starting = false
             switch result {
             case .started: self.sharing = true
-            case .cancelled: self.screen = nil
-            case .ended(let why): self.screen = nil; self.sharing = false; self.problem = why
+            case .ended(let failure):
+                let message = failure.error.map { t(self.sharing ? "share_ended" : "share_failed", $0.localizedDescription) } ?? t("share_none")
+                var record = failure.measurement(info: Bundle.main.infoDictionary ?? [:])
+                record["foreground"] = foreground
+                record["message"] = message
+                Speed.captureFailure = record
+                self.screen = nil
+                self.sharing = false
+                self.problem = message
             }
             self.refresh()
             guard self.sharing else { return }
@@ -130,7 +139,6 @@ final class Host: ObservableObject, SessionHost {
             // For the question of a new viewer while another app is in front.
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak screen] in if let self, let screen, self.screen === screen { self.starting = false } }
     }
 
     func stopSharing() {

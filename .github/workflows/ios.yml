@@ -27,6 +27,9 @@ jobs:
         run: |
           mkdir -p build/Payload && cp -R build/derived/Build/Products/Release-iphoneos/akebono.app build/Payload/
           for notice in NOTICE LICENSE WEBRTC.md; do test -f build/Payload/akebono.app/$notice; done
+          info=build/Payload/akebono.app/Info.plist
+          test -n "$(plutil -extract NSScreenCaptureUsageDescription raw -expect string "$info")"
+          test "$(plutil -extract UIBackgroundModes.0 raw "$info")" = screen-capture
           (cd build && zip -qry akebono-unsigned.ipa Payload) && ls -l build/*.ipa
           plutil -p build/Payload/akebono.app/Info.plist
       - uses: actions/upload-artifact@v5

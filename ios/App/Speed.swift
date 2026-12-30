@@ -103,6 +103,11 @@ struct Speed {
         return row.compactMapValues { $0 }
     }
 
+    static var captureFailure: JSON? {
+        get { UserDefaults.standard.dictionary(forKey: "captureFailure") }
+        set { UserDefaults.standard.set(newValue, forKey: "captureFailure") }
+    }
+
     // What the last connections measured, newest first.
     static var kept: [JSON] {
         UserDefaults.standard.data(forKey: "speed").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [JSON] } ?? []

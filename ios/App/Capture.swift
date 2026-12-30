@@ -14,6 +14,8 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
     private let sink: Sink, sound: Sound
     private let hearing = DispatchQueue(label: "akebono.sound", qos: .userInteractive)
     private var stream: SCStream?
+    private var step = CaptureStart.picker
+    private var observing = false
     private var done: ((ScreenResult) -> Void)?
     private(set) var about = ""
 
@@ -22,9 +24,12 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
     func start(_ done: @escaping (ScreenResult) -> Void) {
         self.done = done
         let picker = SCContentSharingPicker.shared
-        guard picker.isAvailable else { return finish(.ended(t("share_none"))) }
+        guard picker.isAvailable else { return fail(CaptureFailure("unavailable")) }
+        picker.defaultConfiguration = SCContentSharingPickerConfiguration()
+        observing = true
         picker.add(self)
         picker.isActive = true
+        watch()
         picker.present()
     }
 
@@ -40,12 +45,23 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
 
     func again() { sink.again() }
 
-    private func finish(_ result: ScreenResult) {
-        let say = done
-        if case .started = result {} else { stop() }
-        say?(result)
+    private func watch() {
+        guard let seconds = step.seconds else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak self, step] in
+            guard let self, let failure = self.step.timeout(waitingFor: step) else { return }
+            self.fail(failure)
+        }
     }
+
+    private func fail(_ failure: CaptureFailure) {
+        guard let done else { return } // Stopped or replaced while the callback was on its way.
+        stop()
+        done(.ended(failure))
+    }
+
     private func leavePicker() {
+        guard observing else { return }
+        observing = false
         SCContentSharingPicker.shared.remove(self)
         SCContentSharingPicker.shared.isActive = false
     }
@@ -64,18 +80,22 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
 
     private func begin(_ filter: SCContentFilter) {
         guard done != nil, stream == nil else { return } // Let go of, or chosen twice.
+        step = .stream
         let stream = SCStream(filter: filter, configuration: configuration(), delegate: self)
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sink.queue)
             try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: hearing)
-        } catch { return finish(.ended(t("share_failed", error.localizedDescription))) }
+        } catch { return fail(CaptureFailure("outputs", error)) }
         self.stream = stream
+        watch()
         stream.startCapture { [weak self] error in
             DispatchQueue.main.async {
                 // Let go of while it was starting, when iOS may refuse to stop it.
                 guard let self, self.stream === stream else { if error == nil { stream.stopCapture { _ in } }; return }
                 self.leavePicker()
-                if let error { self.finish(.ended(t("share_failed", error.localizedDescription))) } else { self.finish(.started) }
+                if let error { return self.fail(CaptureFailure("stream", error)) }
+                self.step.started(hasPicture: self.size != .zero)
+                if self.step == .sharing { self.done?(.started) } else { self.watch() }
             }
         }
     }
@@ -83,13 +103,17 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
     // The picker's answer.
 
     func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) { DispatchQueue.main.async { self.begin(filter) } }
-    func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) { DispatchQueue.main.async { if self.stream == nil { self.finish(.cancelled) } } }
-    func contentSharingPickerStartDidFailWithError(_ error: any Error) { DispatchQueue.main.async { self.finish(.ended(t("share_failed", error.localizedDescription))) } }
+    func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
+        DispatchQueue.main.async { if self.step == .picker { self.fail(CaptureFailure("cancelled", CocoaError(.userCancelled))) } }
+    }
+    func contentSharingPickerStartDidFailWithError(_ error: any Error) {
+        DispatchQueue.main.async { if self.step == .picker { self.fail(CaptureFailure("picker", error)) } }
+    }
 
     // The stream.
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        DispatchQueue.main.async { if self.stream === stream { self.finish(.ended(t("share_ended", error.localizedDescription))) } }
+        DispatchQueue.main.async { if self.stream === stream { self.fail(CaptureFailure(self.step.rawValue, error)) } }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -107,7 +131,15 @@ final class Capture: NSObject, Screen, SCContentSharingPickerObserver, SCStreamD
         seen = now
         let code = CVPixelBufferGetPixelFormatType(picture), letters = String([24, 16, 8, 0].map { Character(UnicodeScalar(UInt8(truncatingIfNeeded: code >> $0))) })
         let about = "\(letters) \(CVPixelBufferGetWidth(picture))x\(CVPixelBufferGetHeight(picture)), way \(way.rawValue), content \(info[.contentRect] ?? "-"), scale \(info[.scaleFactor] ?? "-"), content scale \(info[.contentScale] ?? "-")"
-        DispatchQueue.main.async { if self.stream === stream { self.about = about; self.size = now; self.onChange() } }
+        DispatchQueue.main.async {
+            guard self.stream === stream else { return }
+            self.about = about
+            self.size = now
+            if self.step == .firstPicture {
+                self.step = .sharing
+                self.done?(.started)
+            } else { self.onChange() }
+        }
     }
     /// The size of the last picture. On the sink's queue.
     private var seen = CGSize.zero
