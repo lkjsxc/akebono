@@ -19,8 +19,7 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
     private var observer: PickerObserver?
     private var attempt = CaptureAttempt(.display)
     private var attempts: [JSON] = []
-    private var listener: DispatchSourceRead?
-    private var address: String?
+    private var listener: BroadcastListener?
     private var broadcast: BroadcastSocket?
     private var offer: CaptureAttempt?
     private var done: ((ScreenResult) -> Void)?
@@ -62,7 +61,9 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
 
     func stop() {
         if done != nil, step != .sharing {
-            record(CaptureFailure("cancelled", CocoaError(.userCancelled), source: "cancel"))
+            let cancelled = CaptureFailure("cancelled", CocoaError(.userCancelled), source: "cancel")
+            record(cancelled)
+            if step == .picker, let offer { Speed.captureAttempts = attempts + [offer.result(cancelled)] }
         }
         done = nil
         closeListener()
@@ -131,20 +132,15 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
         }
         attempt.details["extensionInstalled"] = true
         do {
-            let path = try BroadcastSocket.path()
-            let server = try BroadcastSocket.open(path, listening: true)
-            let listener = DispatchSource.makeReadSource(fileDescriptor: server.fd, queue: .main)
-            listener.setEventHandler { [weak self] in
+            listener = try BroadcastListener(BroadcastSocket.path()) { [weak self] result in
                 guard let self, self.listener != nil, self.step == .picker || self.step == .broadcast else { return }
-                do { self.connected(try server.acceptOne()) }
-                catch { self.fail(CaptureFailure("accept", error, source: "broadcast")) }
+                switch result {
+                case .success(let peer): self.connected(peer)
+                case .failure(let error): self.fail(CaptureFailure("accept", error, source: "broadcast"))
+                }
             }
-            listener.setCancelHandler { server.stop() }
-            address = path
-            self.listener = listener
             offered.details["appGroup"] = true
             offer = offered
-            listener.resume()
             Speed.captureAttempts = [attempt.result(CaptureFailure("picker", source: "pending")),
                                      offered.result(CaptureFailure("broadcast", source: "offered"))]
             done(.offerBroadcast(id))
@@ -157,8 +153,7 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
     private func closeListener() {
         listener?.cancel()
         listener = nil
-        if let address { unlink(address) }
-        address = nil
+        if offer != nil { done?(.offerBroadcast(nil)) }
         offer = nil
     }
 

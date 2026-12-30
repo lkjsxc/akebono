@@ -2,6 +2,36 @@
 import AVFoundation
 import Darwin
 
+/// Only accept a broadcast while the app is waiting for an explicit system choice.
+/// Unlink synchronously on cancel, before a new attempt can reuse the same address.
+final class BroadcastListener {
+    private let address: String
+    private let source: DispatchSourceRead
+    private var waiting = true
+
+    init(_ path: String, onConnect: @escaping (Result<BroadcastSocket, Error>) -> Void) throws {
+        let server = try BroadcastSocket.open(path, listening: true)
+        address = path
+        source = DispatchSource.makeReadSource(fileDescriptor: server.fd, queue: .main)
+        source.setEventHandler { [weak self] in
+            guard let self, self.waiting else { return }
+            self.cancel()
+            onConnect(Result { try server.acceptOne() })
+        }
+        source.setCancelHandler { server.stop() }
+        source.resume()
+    }
+
+    func cancel() {
+        guard waiting else { return }
+        waiting = false
+        source.cancel()
+        unlink(address)
+    }
+
+    deinit { cancel() }
+}
+
 /// ReplayKit runs in another process. Only a local socket is placed in the app group.
 /// Neither pictures nor sound go to disk. Both ends run the same build on the same device.
 final class BroadcastSocket: @unchecked Sendable {
@@ -51,7 +81,12 @@ final class BroadcastSocket: @unchecked Sendable {
                 let length = socklen_t(MemoryLayout<sockaddr_un>.size)
                 if listening {
                     unlink(path) // A previous process may have been killed.
-                    guard bind(fd, name, length) == 0, listen(fd, 1) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { throw error() }
+                    guard bind(fd, name, length) == 0 else { throw error() }
+                    guard listen(fd, 1) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else {
+                        let cause = error()
+                        unlink(path)
+                        throw cause
+                    }
                 } else {
                     guard connect(fd, name, length) == 0 else { throw error() }
                 }

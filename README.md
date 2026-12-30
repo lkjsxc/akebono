@@ -54,19 +54,20 @@ From then on, <https://lkjsxc.github.io/akebono/> in that browser opens the devi
 
 ## iPhone and iPad
 
-**A test version that has never run on an iPhone or iPad.** It needs iOS or iPadOS 27.
+**Test version for iOS or iPadOS 27.** On one iPhone with iOS 27.3.1, 0.6.12 opened through AltStore but the system screen picker never appeared.
+The broadcast extension in 0.6.13 still needs a device test.
 
-It shares the whole screen and the sound with paired browsers. They can watch, not touch or type: iOS allows no app to do that. Protected video probably
+It is designed to share the whole screen and the sound with paired browsers. They can watch, not touch or type: iOS allows no app to do that. Protected video probably
 stays black. iOS asks each time you start sharing. While nothing is shared, viewers reach the device only with akebono open, because iOS stops
 apps in the background.
 
-It is not in the App Store. The release has an `.ipa` without a signature, which you sign with your own free Apple ID through
-[AltStore Classic](https://altstore.io) or [SideStore](https://sidestore.io). Apple lets such an app run for seven days, then it must be refreshed
-there. Neither has been tried with akebono, and both have open reports of failed sign-ins on iOS 27.
+It is not in the App Store. [AltStore Classic](https://altstore.io) signs the `.ipa` with your free Apple ID. Refresh it there within seven days.
+The app and its broadcast extension use two of the ten App IDs available per week. [SideStore](https://sidestore.io) is untested with akebono.
 
-1. Install one of the two by its own instructions, and turn on Developer Mode on the device (Settings, Privacy & Security).
-2. Download `akebono-ios-….ipa` from the [releases](https://github.com/lkjsxc/akebono/releases) (marked "Pre-release") and open it with that app.
-3. Open akebono: "Turn on", then "Share screen", and choose the whole screen. Allow the local network when iOS asks, or a direct connection at home may fail.
+1. Install AltStore Classic by its own instructions, and turn on Developer Mode on the device (Settings, Privacy & Security).
+2. Download `akebono-ios-….ipa` from the [releases](https://github.com/lkjsxc/akebono/releases) (marked "Pre-release") and open it in AltStore. Choose **Keep App Extensions**.
+3. In akebono, tap "Turn on", then "Share screen" and choose the whole screen. If no sheet appears, wait five seconds, tap the round broadcast button,
+   select akebono and tap "Start Broadcast". Allow the local network when iOS asks, or a direct connection at home may fail.
 4. "Pair browser", then "Share link". Open the link on the computer and press "Allow" on the device.
 
 What has been tested, on a Mac with a made-up picture in place of the screen: pairing, connecting, picture, sound, a turned screen, and connecting again
@@ -154,7 +155,7 @@ What others can see or do:
 - Viewer page: `web/`, no build step. `node --test tools/*.test.mjs`.
 - App: `cd host && gradle :app:testDebugUnitTest :app:assembleDebug`. `-Pakebono.page=` sets the page and `-Pakebono.relays=` the Nostr relays, which must be among
   those in `web/relays.js`. For `:app:assembleRelease`, name your key (alias `akebono`) in `AKEBONO_KEYSTORE` and its password in `AKEBONO_KEYSTORE_PASSWORD`.
-- iOS app: `ios/akebono.xcodeproj` with Xcode 27. `cd ios && swift test` for its tests. `.github/workflows/ios.yml` builds the unsigned `.ipa`.
+- iOS app: `ios/akebono.xcodeproj` with Xcode 27. `cd ios && swift test` for its tests. `.github/workflows/ios.yml` adds ad hoc signatures to the `.ipa` so AltStore can read the App Groups request before signing both targets.
 - Optional relay: `cd relay && go test ./... && go build`. Settings are the `AKEBONO_*` variables in `relay/main.go`.
 
 Apache-2.0. See `LICENSE` and `NOTICE`.

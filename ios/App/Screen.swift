@@ -1,7 +1,7 @@
 import AVFoundation
 import WebRTC
 
-enum ScreenResult { case offerBroadcast(String), started, ended(CaptureFailure) }
+enum ScreenResult { case offerBroadcast(String?), started, ended(CaptureFailure) }
 
 /// Where the pictures come from: the screen, or for the simulator, which has no screen to capture, a made-up one.
 protocol Screen: AnyObject {
@@ -12,7 +12,7 @@ protocol Screen: AnyObject {
     var active: Bool { get set }
     /// The size changed. On the main queue.
     var onChange: () -> Void { get set }
-    /// Says when it has started and, later, when it has ended by itself. On the main queue.
+    /// Offers or withdraws the system broadcast button, reports startup and later termination. On the main queue.
     func start(_ done: @escaping (ScreenResult) -> Void)
     func stop()
     /// Sends the last picture once more: a still screen sends none, and a new viewer needs one.

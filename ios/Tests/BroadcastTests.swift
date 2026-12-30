@@ -20,6 +20,24 @@ final class BroadcastTests: XCTestCase {
         return (sender, try server.acceptOne())
     }
 
+    func testCancelBeforeBroadcastAndUseSameAddressAgain() throws {
+        let path = NSTemporaryDirectory() + "ake-" + String(UUID().uuidString.prefix(8))
+        let first = try BroadcastListener(path) { _ in XCTFail("cancelled listener accepted a broadcast") }
+        first.cancel()
+        XCTAssertThrowsError(try BroadcastSocket.open(path, listening: false))
+        let accepted = expectation(description: "only the next attempt accepts the broadcast")
+        let second = try BroadcastListener(path) { result in
+            if case .failure(let error) = result { XCTFail("accept failed: \(error)") }
+            accepted.fulfill()
+        }
+        first.cancel() // Must not unlink the new socket.
+        let peer = try BroadcastSocket.open(path, listening: false)
+        wait(for: [accepted], timeout: 5)
+        XCTAssertThrowsError(try BroadcastSocket.open(path, listening: false))
+        second.cancel()
+        peer.stop()
+    }
+
     func testBroadcastPictureAndOrientation() throws {
         let (sender, receiver) = try sockets()
         for type in [kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_32BGRA] {
