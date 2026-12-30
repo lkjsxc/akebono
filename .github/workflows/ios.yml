@@ -39,7 +39,7 @@ jobs:
           codesign --force --sign - --timestamp=none "$app/Frameworks/WebRTC.framework"
           for bundle in "$upload" "$app"; do
             codesign --force --sign - --timestamp=none --generate-entitlement-der --entitlements Shared.entitlements "$bundle"
-            codesign -d --entitlements - "$bundle" | grep -F '<string>group.com.lkjsxc.akebono</string>'
+            codesign -d --entitlements - --xml "$bundle" | grep -F '<string>group.com.lkjsxc.akebono</string>'
           done
           codesign --verify --deep --strict "$app"
           (cd build && zip -qry akebono.ipa Payload) && ls -l build/*.ipa

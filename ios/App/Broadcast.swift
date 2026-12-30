@@ -1,3 +1,4 @@
+#if !targetEnvironment(macCatalyst) // The Catalyst viewer test always uses MadeUpScreen.
 import AVFoundation
 import Darwin
 
@@ -184,3 +185,4 @@ final class BroadcastSocket: @unchecked Sendable {
         return .video(picture, seconds, orientation)
     }
 }
+#endif

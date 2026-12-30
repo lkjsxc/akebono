@@ -1,3 +1,4 @@
+import ReplayKit
 import SwiftUI
 
 struct MainView: View {
@@ -69,6 +70,12 @@ struct MainView: View {
     @ViewBuilder private var on: some View {
         if host.sharing {
             Button(t("share_stop")) { host.stopSharing() }.buttonStyle(Pill(main: false)).padding(.top, 20)
+        } else if let id = host.broadcastExtensionID {
+            HStack(spacing: 16) {
+                Text(t("share")).font(.system(.body, weight: .medium)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
+                BroadcastPicker(id: id, label: t("share")).frame(width: 64, height: 64).background { Circle().strokeBorder(Color.ink, lineWidth: 2) }
+            }.padding(.top, 28)
+            Button(t("keep")) { host.stopSharing() }.buttonStyle(Pill(main: false)).padding(.top, 14)
         } else {
             if let problem = host.problem { Text(problem).font(.callout).foregroundStyle(Color.link).padding(.top, 20) }
             Button(t("share")) { host.share() }.buttonStyle(Pill(main: true)).disabled(host.starting).padding(.top, 28)
@@ -128,6 +135,28 @@ struct MainView: View {
         about["lastCaptureFailure"] = Speed.captureFailure
         about["lastCaptureAttempts"] = Speed.captureAttempts
         return String(decoding: (try? JSONSerialization.data(withJSONObject: about, options: [.prettyPrinted, .sortedKeys])) ?? Data(), as: UTF8.self)
+    }
+}
+
+/// The system's own button for sharing through the broadcast extension. Only a tap on it can open that picker.
+private struct BroadcastPicker: UIViewRepresentable {
+    let id: String, label: String
+
+    func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
+        let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 64, height: 64))
+        picker.showsMicrophoneButton = false
+        picker.tintColor = UIColor(Color.ink)
+        return picker
+    }
+    func updateUIView(_ picker: RPSystemBroadcastPickerView, context: Context) {
+        picker.preferredExtension = id
+        // The button inside is what is touched and what VoiceOver reads.
+        for case let button as UIButton in picker.subviews {
+            button.frame = picker.bounds
+            button.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            button.imageView?.tintColor = UIColor(Color.ink)
+            button.accessibilityLabel = label
+        }
     }
 }
 
