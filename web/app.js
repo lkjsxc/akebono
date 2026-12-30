@@ -83,6 +83,7 @@ function connect(host, secret) {
       video.play().catch(() => {});
       unstick(mine);
       watch(mine);
+      if (localStorage.tucked) hint();
     }
     if (matchMedia('(pointer: fine)').matches) keys.focus({ preventScroll: true });
     notice();
@@ -238,38 +239,72 @@ $('dock').addEventListener('click', event => {
   if (['back', 'home', 'recents'].includes(what)) link.send({ k: 'go', to: what });
   if (what === 'keyboard') document.activeElement === keys && !matchMedia('(pointer: fine)').matches ? keys.blur() : keys.focus({ preventScroll: true });
   if (what === 'sound') sound(video.muted);
-  if (what === 'hide') tuck(true);
+  if (what === 'hide') { tuck(!localStorage.tucked); leaving = !!localStorage.tucked; hint(); }
   if (what === 'full') document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.();
   if (what === 'speed') { $('speed').hidden = !$('speed').hidden; localStorage.speed = $('speed').hidden ? '' : 1; gauge(); }
   if (what === 'leave') link.close('left');
 });
-for (const id of ['dock', 'show']) $(id).addEventListener('pointerdown', event => event.preventDefault()); // Keep the keyboard open.
+$('dock').addEventListener('pointerdown', event => event.preventDefault()); // Keep the keyboard open.
 
-// The buttons can be put away, here and for the next time. A strip stays beside the picture, never on it, and brings them back.
+// The buttons can be put away, here and for the next time. Nothing stays in their place: they come when asked for, as in full screen, and go again.
 function tuck(gone) {
-  const from = gone ? $('dock') : $('show'), focused = from.contains(document.activeElement);
+  const button = $('dock').querySelector('[data-do=hide]');
   $('stage').classList.toggle('tucked', gone);
-  $('show').hidden = !gone;
+  $('stage').classList.remove('near');
+  button.title = button.querySelector('span').textContent = gone ? words.keep : words.hide;
   if (globalThis.localStorage) localStorage.tucked = gone ? 1 : '';
-  if (focused) (gone ? $('show') : $('dock').querySelector('[data-do=hide]')).focus();
+  if (gone && $('dock').contains(document.activeElement)) keys.focus({ preventScroll: true }); // A focused button would keep them all.
 }
-$('show').title = words.show;
-$('show').setAttribute('aria-label', words.show);
-$('show').onclick = () => tuck(false);
 if (globalThis.localStorage?.tucked) tuck(true);
 
-// In full screen the picture has the whole display. The buttons come when the pointer nears their edge, and a resting pointer goes.
-let resting;
-function stir(event) {
-  if (!document.fullscreenElement) return;
-  const { right, bottom } = $('stage').getBoundingClientRect(), wide = matchMedia('(min-aspect-ratio: 1/1)').matches;
-  $('stage').classList.toggle('near', !event || (wide ? right - event.clientX : bottom - event.clientY) < 110);
+// Says for a moment how they come back: when they go, and when a connection starts without them.
+let hinting;
+function hint() {
+  clearTimeout(hinting);
+  $('hint').hidden = !localStorage.tucked;
+  $('hint').textContent = !localStorage.tucked ? '' : !matchMedia('(pointer: fine)').matches ? words.hintTouch : wide() ? words.hintRight : words.hintBottom;
+  hinting = setTimeout(() => { $('hint').hidden = true; }, 6000);
+}
+
+const wide = () => matchMedia('(min-aspect-ratio: 1/1)').matches;
+const stowed = () => !$('stage').hidden && (document.fullscreenElement || $('stage').classList.contains('tucked'));
+let resting, leaving; // The pointer that put them away is still where it would bring them back, until it has left.
+function stir(near, time = 2500) {
+  if (near) $('hint').hidden = true;
+  $('stage').classList.toggle('near', near);
   $('stage').classList.remove('resting');
   clearTimeout(resting);
-  resting = setTimeout(() => { $('stage').classList.remove('near'); $('stage').classList.add('resting'); }, 2500);
+  resting = setTimeout(() => { $('stage').classList.remove('near'); $('stage').classList.add('resting'); }, time);
 }
-for (const type of ['pointermove', 'pointerdown']) addEventListener(type, stir);
-document.addEventListener('fullscreenchange', () => { clearTimeout(resting); $('stage').classList.remove('near', 'resting'); stir(); });
+// The pointer brings them from their edge. In a window they may lie over the picture, so there it must go to the very edge, or beside the picture.
+function nears(event) {
+  if ($('dock').contains(event.target)) return true;
+  const { right, bottom } = $('stage').getBoundingClientRect(), gap = wide() ? right - event.clientX : bottom - event.clientY;
+  if (document.fullscreenElement) return gap < 110;
+  if (gap >= 110) leaving = false;
+  const near = $('stage').classList.contains('near'), beside = !inside(place(event));
+  if (event.pointerType !== 'mouse') return event.type === 'pointerdown' ? beside : near;
+  return !leaving && !event.buttons && gap < (near || beside ? 110 : 24);
+}
+// Three fingers at once bring them where no room is left beside the picture. A single finger there belongs to the device.
+let landed = [];
+for (const type of ['pointermove', 'pointerdown']) addEventListener(type, event => {
+  if (!stowed()) return;
+  if (type === 'pointerdown' && event.pointerType === 'touch') {
+    landed = [...landed.filter(at => event.timeStamp - at < 250), event.timeStamp];
+    if (landed.length === 3) { landed = []; return stir(true, 5000); }
+  }
+  stir(nears(event));
+});
+// F2 is not a key the device gets. The buttons stay while one of them has the focus; F2 again goes back to the picture.
+addEventListener('keydown', event => {
+  if (event.key !== 'F2' || !stowed()) return;
+  event.preventDefault();
+  const back = $('dock').contains(document.activeElement);
+  stir(!back, 5000);
+  (back ? keys : [...$('dock').querySelectorAll('button')].find(button => button.offsetWidth)).focus({ preventScroll: true });
+});
+document.addEventListener('fullscreenchange', () => { clearTimeout(resting); $('stage').classList.remove('near', 'resting'); if (document.fullscreenElement) stir(true); });
 addEventListener('blur', () => { held.clear(); link?.live && link.send({ k: 'x' }); });
 
 setInterval(async () => {

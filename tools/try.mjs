@@ -182,19 +182,43 @@ await check('turning the device turns the picture', async () => {
 turn(0);
 await sleep(2000);
 
-await check('the buttons go, stay away after a reload, and come back; a tap still lands', async () => {
-  const wide = () => page.evaluate(() => [document.querySelector('#glass'), document.querySelector('#dock')].map(e => Math.round(e.getBoundingClientRect().width)));
-  const before = await wide();
+await check('the buttons go and leave nothing, also after a reload; a tap still lands; mouse, F2 and fingers bring them back, also in full screen', async () => {
+  const seen = () => page.evaluate(() => { const s = getComputedStyle(document.querySelector('#dock')); return +(s.opacity > .9 && s.pointerEvents !== 'none'); });
+  const wide = () => page.evaluate(() => { const g = document.querySelector('#glass').getBoundingClientRect(); return Math.round(g.left + g.right - innerWidth); });
+  const { width, height } = page.viewportSize(), ways = {}, gone = async () => { await page.mouse.move(width / 2, height / 2); await sleep(400); return 1 - await seen(); };
   await page.click('[data-do=hide]');
+  await page.mouse.move(width - 40, height / 2); await sleep(400);
+  const quiet = 1 - await seen(); // The pointer that hid them does not bring them back at once.
   await visit(url); await live(); await sleep(1500);
-  const away = await wide();
+  const middle = await wide(), away = await gone();
   fresh();
   await page.mouse.click(...await at(.25, .6)); await sleep(700);
   const first = log().find(e => e.k === 'touch')?.p[0];
+  await page.waitForFunction(() => document.querySelector('#hint').hidden, null, { timeout: 8000 });
   await page.screenshot({ path: `${out}-hidden.png` });
-  await page.click('#show');
-  const after = await wide();
-  return [before[1] > 0 && away[1] === 0 && after[1] === before[1] && first && Math.abs(first[0] / W - .25) < .01 && Math.abs(first[1] / H - .6) < .01, { before, away, after, at: first }];
+  const fingers = async places => { await touch('touchStart', places.map(([x, y], id) => ({ x, y, id }))); await touch('touchEnd', []); await sleep(400); };
+  const all = async (where, touches) => {
+    await page.mouse.move(width - 5, height / 2, { steps: 3 }); await sleep(400);
+    ways[`${where} mouse`] = [await seen(), await gone()];
+    await page.keyboard.press('F2'); await sleep(400);
+    const on = await seen(); if (where === 'window') await sleep(5200); // Longer than they stay without the focus.
+    const stays = await seen(); await page.keyboard.press('F2'); await sleep(400);
+    ways[`${where} F2`] = [on, stays, 1 - await seen()];
+    for (const [name, places] of touches) { await fingers(places); ways[`${where} ${name}`] = [await seen(), await gone()]; }
+  };
+  const three = ['three fingers', [await at(.3, .4), await at(.5, .4), await at(.7, .4)]];
+  await all('window', [['beside', [[20, height / 2]]], three]);
+  await fingers([await at(.5, .4)]);
+  const one = 1 - await seen();
+  if (engine === 'chromium') {
+    await page.evaluate(() => document.querySelector('#stage').requestFullscreen()); await sleep(3500);
+    await all('full', [three]);
+    await page.evaluate(() => document.exitFullscreen()); await sleep(800);
+  }
+  await page.mouse.move(width - 5, height / 2, { steps: 3 }); await sleep(400);
+  await page.click('[data-do=hide]'); await gone();
+  const back = await seen();
+  return [quiet && away && one && back && Math.abs(middle) < 3 && Object.values(ways).flat().every(Boolean) && first && Math.abs(first[0] / W - .25) < .01 && Math.abs(first[1] / H - .6) < .01, { quiet, away, middle, one, back, ways, at: first }];
 });
 
 await check('Home and Back', async () => {

@@ -80,7 +80,9 @@ The bitrate starts at 12 Mbit/s, rises to at most 50 while the picture gains fro
 through a relay it stays at 12 or less. Bitrate, resolution, frame rate, buffer and codec can be set under "Video" in the app, all
 but the codec also as exact numbers.
 
-"Hide" puts the buttons beside the picture away, also for the next time. A thin strip at the edge brings them back.
+"Hide" puts the buttons beside the picture away, also for the next time, and leaves nothing in their place. Move the pointer to the right edge (the bottom edge in an
+upright window) or press F2, and they come back for a moment. On a touch screen, tap beside the picture, or tap with three fingers; those three touches also reach the
+device. "Keep open" makes the buttons stay again.
 
 To see what holds a picture up, press "Stats" under the delay. It counts the pictures of each second on the device, on arrival and as shown, names
 the slow part, and says when nothing arrived at all. It cannot tell the device's Wi-Fi from the computer's.

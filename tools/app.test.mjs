@@ -3,7 +3,8 @@ import test, { mock } from 'node:test';
 
 // The page without a browser: just enough of one for app.js, link.js and relays.js, and a relay that answers nothing.
 const element = () => {
-  const own = { style: { setProperty() {} }, classList: { add() {}, remove() {}, toggle() {} }, dataset: {}, hidden: false };
+  const names = new Set(), classList = { add: n => names.add(n), remove: (...all) => all.forEach(n => names.delete(n)), toggle: (n, on) => on ? names.add(n) : names.delete(n), contains: n => names.has(n) };
+  const own = { style: { setProperty() {} }, classList, dataset: {}, hidden: false };
   return Object.assign(own, { querySelectorAll: () => [], querySelector: element, contains: () => false, addEventListener(type, run) { own[type] = run; }, setAttribute() {}, append() {}, blur() {}, focus() {}, replaceChildren(...all) { own.children = all; } });
 };
 const elements = new Map(), heard = new Map(), said = [];
@@ -15,6 +16,7 @@ globalThis.location = { search: '', pathname: '/', hash: '' };
 globalThis.history = { replaceState: (_, __, to) => { location.hash = to.includes('#') ? to.slice(to.indexOf('#')) : ''; } };
 globalThis.addEventListener = (type, run) => heard.set(type, run);
 globalThis.sessionStorage = {};
+globalThis.matchMedia = () => ({ matches: true });
 globalThis.MediaStream = class {};
 let device; // Hears what the page says, and may answer.
 globalThis.WebSocket = class { readyState = 1; send(m) { m = JSON.parse(m); if (m[0] === 'EVENT') { said.push(m[1].tags[0][1]); device?.(this, m[1]); } if (m[0] === 'REQ') this.asked = m[1]; } };
@@ -43,11 +45,12 @@ await import('../web/app.js');
 const go = hash => { location.hash = hash; heard.get('hashchange')(); };
 
 test('buttons put away last time are away, and showing or hiding them is remembered', () => {
-  assert.equal($('show').hidden, false);
-  $('show').onclick();
-  assert.deepEqual([$('show').hidden, localStorage.tucked], [true, '']);
-  $('dock').click({ target: { closest: () => ({ dataset: { do: 'hide' } }) } });
-  assert.deepEqual([$('show').hidden, localStorage.tucked], [false, 1]);
+  const press = () => $('dock').click({ target: { closest: () => ({ dataset: { do: 'hide' } }) } });
+  assert.equal($('stage').classList.contains('tucked'), true);
+  press();
+  assert.deepEqual([$('stage').classList.contains('tucked'), localStorage.tucked], [false, '']);
+  press();
+  assert.deepEqual([$('stage').classList.contains('tucked'), localStorage.tucked, $('hint').hidden, $('hint').textContent], [true, 1, false, words.hintRight]);
 });
 
 test('“All devices” stays, though an attempt was under way', async () => {
