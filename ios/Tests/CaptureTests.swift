@@ -17,6 +17,53 @@ final class CaptureTests: XCTestCase {
         XCTAssertNil(step.seconds)
     }
 
+    func testOneRetryOnlyForAnUnansweredOrUnsupportedPicker() throws {
+        let display = CaptureAttempt(.display)
+        let deadline = try XCTUnwrap(CaptureStart.picker.timeout(waitingFor: .picker))
+        XCTAssertTrue(display.mayRetry(deadline, foreground: true))
+        XCTAssertFalse(display.mayRetry(deadline, foreground: false))
+        XCTAssertFalse(CaptureAttempt(.present).mayRetry(deadline, foreground: true))
+        XCTAssertTrue(display.mayRetry(CaptureFailure("picker", POSIXError(.ETIMEDOUT)), foreground: true))
+        XCTAssertTrue(display.mayRetry(CaptureFailure("picker"), foreground: true, unsupported: true))
+        XCTAssertFalse(display.mayRetry(CaptureFailure("cancelled", CocoaError(.userCancelled)), foreground: true))
+        XCTAssertFalse(display.mayRetry(CaptureFailure("picker", POSIXError(.EPERM)), foreground: true))
+        XCTAssertFalse(display.mayRetry(CaptureFailure("stream", POSIXError(.ETIMEDOUT)), foreground: true))
+        XCTAssertFalse(display.mayRetry(CaptureFailure("outputs"), foreground: true, unsupported: true))
+    }
+
+    func testLocalAndSystemTimeoutAreDistinct() throws {
+        let deadline = try XCTUnwrap(CaptureStart.picker.timeout(waitingFor: .picker))
+        let system = CaptureFailure("picker", POSIXError(.ETIMEDOUT))
+        let display = CaptureAttempt(.display, now: 1).result(deadline, now: 31)
+        let standard = CaptureAttempt(.present, now: 31).result(system, now: 31.25)
+        XCTAssertEqual(display["source"] as? String, "deadline")
+        XCTAssertEqual(standard["source"] as? String, "system")
+        XCTAssertEqual(display["elapsedMs"] as? Int, 30000)
+        XCTAssertEqual(standard["elapsedMs"] as? Int, 250)
+        for row in [display, standard] {
+            XCTAssertEqual(row["domain"] as? String, NSPOSIXErrorDomain)
+            XCTAssertEqual(row["code"] as? Int, Int(ETIMEDOUT))
+            XCTAssertEqual(row["stage"] as? String, "picker")
+        }
+    }
+
+    func testRetrySuccessKeepsFirstAttempt() throws {
+        let previous = Speed.captureAttempts
+        defer { Speed.captureAttempts = previous }
+        let deadline = try XCTUnwrap(CaptureStart.picker.timeout(waitingFor: .picker))
+        var retry = CaptureAttempt(.present, now: 40)
+        retry.details["selectedMs"] = 500
+        Speed.captureAttempts = [CaptureAttempt(.display, now: 10).result(deadline, now: 40), retry.result(now: 41)]
+        let rows = Speed.captureAttempts
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(rows))
+        XCTAssertEqual(rows.compactMap { $0["method"] as? String }, ["display", "present"])
+        XCTAssertEqual(rows.compactMap { $0["stage"] as? String }, ["picker", "sharing"])
+        let success = try XCTUnwrap(rows.last)
+        XCTAssertEqual(success["selectedMs"] as? Int, 500)
+        XCTAssertEqual(success["elapsedMs"] as? Int, 1000)
+        XCTAssertNil(success["code"])
+    }
+
     func testPictureBeforeStartCompletion() {
         var step = CaptureStart.stream
         step.started(hasPicture: true)

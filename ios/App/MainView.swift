@@ -96,7 +96,7 @@ struct MainView: View {
             Heading(text: t("speed"))
             Detail(text: measured(last))
         }
-        if last != nil || Speed.captureFailure != nil {
+        if last != nil || Speed.captureFailure != nil || !Speed.captureAttempts.isEmpty {
             LinkButton(label: t("speed_copy")) { UIPasteboard.general.string = everything(); copied.toggle() }.sensoryFeedback(.success, trigger: copied)
         }
         Button(t("turn_off")) { host.turnOff() }.buttonStyle(Pill(main: false)).padding(.top, 36)
@@ -126,6 +126,7 @@ struct MainView: View {
         let model = withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         var about: JSON = ["device": model, "ios": UIDevice.current.systemVersion, "akebono": Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "", "connections": Speed.kept]
         about["lastCaptureFailure"] = Speed.captureFailure
+        about["lastCaptureAttempts"] = Speed.captureAttempts
         return String(decoding: (try? JSONSerialization.data(withJSONObject: about, options: [.prettyPrinted, .sortedKeys])) ?? Data(), as: UTF8.self)
     }
 }
