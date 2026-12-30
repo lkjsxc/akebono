@@ -66,8 +66,8 @@ there. Neither has been tried with akebono, and both have open reports of failed
 
 1. Install one of the two by its own instructions, and turn on Developer Mode on the device (Settings, Privacy & Security).
 2. Download `akebono-ios-….ipa` from the [releases](https://github.com/lkjsxc/akebono/releases) (marked "Pre-release") and open it with that app.
-3. Open akebono: "Turn on", then "Share the screen", and choose the whole screen. Allow the local network when iOS asks, or a direct connection at home may fail.
-4. "Pair a viewer", then "Send link". Open the link on the computer and press "Allow" on the device.
+3. Open akebono: "Turn on", then "Share screen", and choose the whole screen. Allow the local network when iOS asks, or a direct connection at home may fail.
+4. "Pair browser", then "Share link". Open the link on the computer and press "Allow" on the device.
 
 What has been tested, on a Mac with a made-up picture in place of the screen: pairing, connecting, picture, sound, a turned screen, and connecting again
 without the link, with Chrome. Not tested: capturing the screen itself, other apps in front, speed, heat, battery, and Safari as the viewer.

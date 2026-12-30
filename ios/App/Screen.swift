@@ -48,7 +48,7 @@ final class Sink: @unchecked Sendable {
     /// On the queue. `seconds` is when the screen showed it, by the clock that CACurrentMediaTime reads; `turn` is how far a viewer must turn it
     /// clockwise, and `part` where in it the screen is, if not everywhere. Gives the size that viewers see.
     func push(_ picture: CVPixelBuffer, _ seconds: Double, _ turn: RTCVideoRotation, part: CGRect? = nil) -> CGSize {
-        pace.one(seconds)
+        pace.one(seconds, selected: active)
         let whole = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(picture), height: CVPixelBufferGetHeight(picture))
         // Others go to the encoder as they are: WebRTC can cut and scale only these.
         let able = RTCCVPixelBuffer.supportedPixelFormats().contains(NSNumber(value: CVPixelBufferGetPixelFormatType(picture)))

@@ -101,15 +101,78 @@ final class MediaTests: XCTestCase {
         var speed = Speed()
         XCTAssertNil(speed.result())
         let read = { (frames: Int, seconds: Double, encoder: String, trip: Double?) in Speed.Reading(encoder: encoder, frames: frames, encodeSeconds: seconds, roundTripMs: trip) }
-        speed.add(read(100, 0.5, "a", 20)); speed.add(read(100, 0.5, "a", nil)); speed.add(read(200, 1.3, "a", 30), "120/9"); speed.add(read(10, 0.2, "b", nil))
-        speed.seen(["bufferMs": 3.5, "decoder": "FFmpeg <b>", "hardware": false, "frames": "many", "other": 1, "each": [[60, 17, 2], [59, 17, "x"], "y", [48, 21, 14]] as [Any]])
+        speed.add(read(100, 0.5, "a", 20)); speed.add(read(100, 0.5, "a", nil)); speed.add(read(200, 1.3, "a", 30)); speed.add(read(10, 0.2, "b", nil))
+        speed.seen(["bufferMs": 3.5, "decoder": "FFmpeg <b>", "hardware": false, "frames": "many", "other": 1])
         let result = try XCTUnwrap(speed.result()), viewer = try XCTUnwrap(result["viewer"] as? JSON)
         XCTAssertEqual(result["encodeMs"] as? Double, 8)
         XCTAssertEqual(result["encodeWorstMs"] as? Double, 20)
         XCTAssertEqual(result["roundTripMs"] as? Double, 25)
         XCTAssertEqual(Set(viewer.keys), ["bufferMs", "decoder", "hardware"])
         XCTAssertEqual(viewer.text("decoder"), "FFmpeg b")
-        XCTAssertEqual(Set(result.filter { $0.key.hasPrefix("perSecond") }.compactMap { $0.value as? String }), ["120/9/100", "60/17/2 48/21/14"])
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(result))
+    }
+
+    func testCaptureAndSourceGapsSpanReadings() {
+        let pace = Pace()
+        pace.one(10, selected: false, now: 1)
+        XCTAssertEqual(pace.take(now: 1.002), .init(count: 1, ageMs: 2))
+        pace.one(10.017, selected: true, now: 1.025)
+        pace.one(10.017, selected: true, now: 1.040)
+        XCTAssertEqual(pace.take(now: 1.046), .init(count: 2, gapMs: 25, sourceGapMs: 17, ageMs: 6, repeats: 1, selected: 2))
+        XCTAssertEqual(pace.take(now: 2.046), .init(ageMs: 1006))
+    }
+
+    func testHistoryCoversGapsAcrossConnections() {
+        var history = Pace.History()
+        let start = ContinuousClock.now
+        history.record(60, now: start)
+        history.record(55, now: start + .seconds(3))
+        XCTAssertEqual(history.past, [60, 0, 0, 55])
+        history.record(12, now: start + .seconds(300))
+        XCTAssertEqual(history.past, Array(repeating: 0, count: 19) + [12])
+    }
+
+    func testEverySecondIsKeptOnBothSides() throws {
+        var speed = Speed()
+        speed.add(.init(width: 720, height: 1600, frames: 100, encodeSeconds: 0.5))
+        speed.add(.init(width: 720, height: 1600, frames: 160, encodeSeconds: 0.8, atSeconds: 1),
+            .init(count: 120, gapMs: 9, sourceGapMs: 8, ageMs: 5, selected: 60))
+        speed.add(.init(width: 720, height: 1600, frames: 219, encodeSeconds: 1.1, atSeconds: 2.02),
+            .init(count: 118, gapMs: 25, sourceGapMs: 17, ageMs: 1, repeats: 1, selected: 59))
+        speed.seen(["each": [[60,17,2,1,1005,235,61,60,0,1], [59,17,"x"], "y", [48,21,14], [false,1,2], [42,23,4,-1,1e200]] as [Any]])
+        let result = try XCTUnwrap(speed.result())
+        XCTAssertEqual(Set(result.filter { $0.key.hasPrefix("perSecond") }.compactMap { $0.value as? String }), [
+            "1/1000/120/9/8/5/-/-/0/60/60/5.0/-/720x1600 2/1020/118/25/17/1/-/-/1/59/59/5.1/-/720x1600",
+            "60/17/2/1/1005/235/61/60/0/1 48/21/14/-/-/-/-/-/-/- 42/23/4/-/-/-/-/-/-/-"])
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(result))
+    }
+
+    func testFlowUsesOnlyTheLastIntervalAndKeepsSizeThroughIdleReadings() throws {
+        var speed = Speed()
+        let sample = Pace.Sample(count: 58)
+        speed.add(.init(width: 720, height: 1600, frames: 100, encodeSeconds: 0.5, packets: 30, waitSeconds: 1), sample)
+        XCTAssertNil(speed.flow)
+        var reading = Speed.Reading(width: 1600, height: 720, frames: 140, encodeSeconds: 0.9, limit: "cpu", packets: 130, waitSeconds: 1.25)
+        speed.add(reading, sample)
+        let flow = try XCTUnwrap(speed.flow)
+        XCTAssertEqual(flow.text("k"), "flow")
+        XCTAssertEqual(flow.text("limit"), "cpu")
+        XCTAssertEqual(flow.number("index"), 1)
+        XCTAssertEqual(flow.number("sent"), 40)
+        XCTAssertEqual(flow.number("screen"), 58)
+        XCTAssertEqual(flow.number("encodeMs"), 10)
+        XCTAssertEqual(flow.number("waitMs"), 2.5)
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(flow))
+        reading.width = 0
+        speed.add(reading, .init())
+        XCTAssertNil(speed.flow?["encodeMs"])
+        XCTAssertNil(speed.flow?["waitMs"])
+        XCTAssertEqual(speed.flow?.number("sent"), 0)
+        let result = try XCTUnwrap(speed.result())
+        XCTAssertEqual(result.number("width"), 1600)
+        XCTAssertEqual(result.number("height"), 720)
+        speed.add(.init(encoder: "new", frames: 1), sample)
+        XCTAssertNil(speed.flow)
         XCTAssertTrue(JSONSerialization.isValidJSONObject(result))
     }
 

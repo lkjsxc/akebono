@@ -211,7 +211,7 @@ final class Session: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate
     // Bitrate.
 
     /// `captured` is how the pictures came from the screen in the last second.
-    func measure(_ captured: String = "") {
+    func measure(_ captured: Pace.Sample? = nil, past: [Int] = []) {
         connection?.statistics { report in
             guard let now = Speed.Reading(report) else { return }
             DispatchQueue.main.async {
@@ -220,6 +220,11 @@ final class Session: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate
                 self.hurry(now)
                 let next = self.ceiling.next(now, free: !self.host.metered && !now.relayed)
                 if abs(next - self.current) > 0.1 { self.limit(next) }
+                if var flow = self.speed.flow {
+                    flow["most"] = Quality.fps
+                    flow["past"] = past
+                    self.tell(flow)
+                }
             }
         }
     }

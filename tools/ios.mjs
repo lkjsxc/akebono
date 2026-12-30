@@ -17,6 +17,7 @@ app.on('exit', (code, signal) => { if (!ending) check('the app keeps running', f
 let ending = false, link;
 for (let i = 0; i < 60 && !link; i++) { await sleep(500); try { link = readFileSync(file, 'utf8'); } catch {} }
 check('the app gives a link', !!link);
+rmSync(file, { force: true });
 
 const context = await launch(profile, { viewport: { width: 1100, height: 860 } }), page = context.pages()[0] ?? await context.newPage();
 page.on('pageerror', e => check('no error in the page', false, String(e)));
@@ -35,11 +36,15 @@ const watch = ms => page.evaluate(async ms => {
 }, ms);
 try {
   await page.goto(link);
-  await page.getByText(/^(Connect|接続する)$/).click({ timeout: 5000 });
+  await page.getByText(/^(Connect|接続)$/).click({ timeout: 5000 });
   await live();
   check('pairs and shows a picture', true);
+  await page.evaluate(() => window.link().addEventListener('flow', e => { window.lastFlow = e.detail; }));
   await sleep(4000);
   const seen = await watch(4000);
+  const flow = await page.evaluate(() => window.lastFlow);
+  check('host measurements reach the viewer', flow?.index > 1 && flow.screen > 0 && flow.sent > 0 && flow.most === 60 &&
+    Number.isFinite(flow.encodeMs) && Number.isFinite(flow.waitMs) && flow.past.length <= 20 && flow.past.at(-1) === flow.screen, flow);
   check('most pictures arrive', seen.perSecond >= 30, seen);
   check('none goes back in time', !seen.back, seen.back);
   check('sound arrives whole', seen.sound > .05 && seen.soundMissing < 5, seen.soundMissing);

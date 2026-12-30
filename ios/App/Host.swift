@@ -30,6 +30,7 @@ final class Host: ObservableObject, SessionHost {
     private var question: (session: Session, answer: (Bool) -> Void)?
     private var screen: Screen?
     private var listening: Timer?, measuring: Timer?
+    private var history = Pace.History()
     private var path: NWPathMonitor?
     private(set) var metered = false
 
@@ -81,8 +82,9 @@ final class Host: ObservableObject, SessionHost {
         self.path = path
         measuring = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self else { return }
-            let captured = self.screen?.pace.take() ?? ""
-            for session in self.sessions where session.live { session.measure(captured) }
+            let captured = self.screen?.pace.take()
+            self.history.record(captured?.count ?? 0)
+            for session in self.sessions where session.live { session.measure(captured, past: self.history.past) }
         }
     }
 
@@ -91,6 +93,7 @@ final class Host: ObservableObject, SessionHost {
         for session in sessions { end(session) }
         stopSharing()
         listening?.invalidate(); measuring?.invalidate()
+        history = Pace.History()
         path?.cancel(); path = nil
         // What was said last may still be on its way.
         if let relays { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { relays.close() } }
