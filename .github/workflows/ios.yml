@@ -1,4 +1,4 @@
-# Builds the iOS app: an unsigned .ipa, and beside it the tests, and the app in the simulator with a browser. Whoever installs it signs it with their own Apple ID (AltStore, SideStore).
+# Builds the iOS app: an ad hoc .ipa for re-signing, and beside it the tests, and the app in the simulator with a browser. Whoever installs it signs it with their own Apple ID (AltStore, SideStore).
 # Only standard runners: those are free for a public repository, the -xlarge ones are not.
 name: ios
 on:
@@ -30,10 +30,22 @@ jobs:
           info=build/Payload/akebono.app/Info.plist
           test -n "$(plutil -extract NSScreenCaptureUsageDescription raw -expect string "$info")"
           test "$(plutil -extract UIBackgroundModes.0 raw "$info")" = screen-capture
-          (cd build && zip -qry akebono-unsigned.ipa Payload) && ls -l build/*.ipa
+          # AltStore reads App Groups from each executable's signature to request a shared
+          # group for the installing team. Ad hoc signatures need no account or certificate.
+          app=build/Payload/akebono.app
+          upload=$app/PlugIns/Upload.appex
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$upload/Info.plist")" = com.apple.broadcast-services-upload
+          test "$(plutil -extract NSExtension.NSExtensionAttributes.RPBroadcastProcessMode raw "$upload/Info.plist")" = RPBroadcastProcessModeSampleBuffer
+          codesign --force --sign - --timestamp=none "$app/Frameworks/WebRTC.framework"
+          for bundle in "$upload" "$app"; do
+            codesign --force --sign - --timestamp=none --generate-entitlement-der --entitlements Shared.entitlements "$bundle"
+            codesign -d --entitlements - "$bundle" | grep -F '<string>group.com.lkjsxc.akebono</string>'
+          done
+          codesign --verify --deep --strict "$app"
+          (cd build && zip -qry akebono.ipa Payload) && ls -l build/*.ipa
           plutil -p build/Payload/akebono.app/Info.plist
       - uses: actions/upload-artifact@v5
-        with: { name: ipa, path: ios/build/akebono-unsigned.ipa, retention-days: 7 }
+        with: { name: ipa, path: ios/build/akebono.ipa, retention-days: 7 }
   tests:
     runs-on: xcode-27
     concurrency: { group: "ios-tests-${{ github.ref }}", cancel-in-progress: true }

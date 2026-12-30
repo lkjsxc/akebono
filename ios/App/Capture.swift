@@ -5,8 +5,8 @@ import ScreenCaptureKit
 import UIKit
 import WebRTC
 
-/// The whole screen, through ScreenCaptureKit, which since iOS 27 does this inside the app itself: no extension and no second process. The person chooses
-/// in the system's own picker each time. In the background it goes on because Info.plist names the mode "screen-capture".
+/// Start with ScreenCaptureKit. If it stays silent in the foreground, also offer the
+/// system broadcast button. Both routes require a choice in Apple's own UI.
 final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
     var pace: Pace { sink.pace }
     private(set) var size = CGSize.zero
@@ -19,6 +19,10 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
     private var observer: PickerObserver?
     private var attempt = CaptureAttempt(.display)
     private var attempts: [JSON] = []
+    private var listener: DispatchSourceRead?
+    private var address: String?
+    private var broadcast: BroadcastSocket?
+    private var offer: CaptureAttempt?
     private var done: ((ScreenResult) -> Void)?
     private(set) var about = ""
 
@@ -26,16 +30,15 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
 
     func start(_ done: @escaping (ScreenResult) -> Void) {
         self.done = done
-        present(.display)
+        present()
     }
 
     private var foreground: Bool {
         UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
     }
 
-    private func present(_ method: CaptureAttempt.Method) {
-        guard done != nil else { return }
-        attempt = CaptureAttempt(method)
+    private func present() {
+        attempt = CaptureAttempt(.display)
         let picker = SCContentSharingPicker.shared
         let ready = foreground, available = picker.isAvailable, busy = picker.isActive
         attempt.details["foreground"] = ready
@@ -49,15 +52,22 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
         picker.isActive = true
         attempt.details["active"] = picker.isActive
         watch()
-        switch method {
-        case .display: picker.present(using: .display)
-        case .present: picker.present()
-        }
+        picker.present(using: .display)
         attempt.details["returnedMs"] = attempt.elapsed()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.done != nil, self.step == .picker, self.foreground else { return }
+            self.offerBroadcast()
+        }
     }
 
     func stop() {
+        if done != nil, step != .sharing {
+            record(CaptureFailure("cancelled", CocoaError(.userCancelled), source: "cancel"))
+        }
         done = nil
+        closeListener()
+        broadcast?.stop()
+        broadcast = nil
         active = false
         leavePicker()
         let old = stream
@@ -77,27 +87,114 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
         }
     }
 
-    private func fail(_ failure: CaptureFailure) {
-        guard let done else { return } // Stopped or replaced while the callback was on its way.
+    private func record(_ failure: CaptureFailure) {
         if step == .picker {
             attempt.details["foregroundAtEnd"] = foreground
             attempt.details["activeAtEnd"] = SCContentSharingPicker.shared.isActive
         }
-        if step != .sharing {
-            attempts.append(attempt.result(failure))
-            Speed.captureAttempts = attempts
-        }
-        // A refusal or cancellation always ends the request. Only retry a silent picker or a
-        // presentation the OS could not start, while the app is still in front.
+        attempts.append(attempt.result(failure))
+        Speed.captureAttempts = attempts
+    }
+
+    private func fail(_ failure: CaptureFailure) {
+        guard let done else { return }
         let code = (failure.error as? SCStreamError)?.code
         let unsupported = code == .invalidParameter || code == .notSupported || code == .failedToStart
-        if attempt.mayRetry(failure, foreground: foreground, unsupported: unsupported) {
-            leavePicker()
-            DispatchQueue.main.async { [weak self] in self?.present(.present) }
-            return
+        if step == .picker, attempt.mayOfferBroadcast(failure, foreground: foreground || offer != nil, unsupported: unsupported) {
+            if offer == nil { offerBroadcast() }
+            if let offer, listener != nil {
+                record(failure)
+                leavePicker()
+                attempt = offer
+                step = .broadcast
+                Speed.captureAttempts = attempts + [attempt.result(CaptureFailure("broadcast", source: "offered"))]
+                watch()
+                return
+            }
         }
+        if step != .sharing { record(failure) }
+        self.done = nil
         stop()
         done(.ended(failure))
+    }
+
+    /// There is no "sheet appeared" callback. A person may still be reading it after five
+    /// seconds, so leave the original choice open until its deadline or a broadcast starts.
+    private func offerBroadcast() {
+        guard let done, offer == nil else { return }
+        var offered = CaptureAttempt(.broadcast)
+        attempt.details["fallbackMs"] = attempt.elapsed()
+        guard let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("Upload.appex"),
+              let id = Bundle(url: url)?.bundleIdentifier else {
+            attempt.details["extensionInstalled"] = false
+            return
+        }
+        attempt.details["extensionInstalled"] = true
+        do {
+            let path = try BroadcastSocket.path()
+            let server = try BroadcastSocket.open(path, listening: true)
+            let listener = DispatchSource.makeReadSource(fileDescriptor: server.fd, queue: .main)
+            listener.setEventHandler { [weak self] in
+                guard let self, self.listener != nil, self.step == .picker || self.step == .broadcast else { return }
+                do { self.connected(try server.acceptOne()) }
+                catch { self.fail(CaptureFailure("accept", error, source: "broadcast")) }
+            }
+            listener.setCancelHandler { server.stop() }
+            address = path
+            self.listener = listener
+            offered.details["appGroup"] = true
+            offer = offered
+            listener.resume()
+            Speed.captureAttempts = [attempt.result(CaptureFailure("picker", source: "pending")),
+                                     offered.result(CaptureFailure("broadcast", source: "offered"))]
+            done(.offerBroadcast(id))
+        } catch {
+            attempt.details["broadcastSetupDomain"] = (error as NSError).domain
+            attempt.details["broadcastSetupCode"] = (error as NSError).code
+        }
+    }
+
+    private func closeListener() {
+        listener?.cancel()
+        listener = nil
+        if let address { unlink(address) }
+        address = nil
+        offer = nil
+    }
+
+    private func connected(_ peer: BroadcastSocket) {
+        guard let offer, done != nil else { return }
+        if step == .picker { record(CaptureFailure("picker", source: "broadcast")) }
+        leavePicker()
+        closeListener()
+        broadcast = peer
+        attempt = offer
+        attempt.details["connectedMs"] = attempt.elapsed()
+        step = .firstPicture
+        Speed.captureAttempts = attempts + [attempt.result(CaptureFailure("firstPicture", source: "pending"))]
+        watch()
+        // Don't block the sink queue on a still picture. It also serves new viewers.
+        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+            do {
+                while true {
+                    let sample = try autoreleasepool { try peer.receive() }
+                    guard let self else { return }
+                    switch sample {
+                    case .video(let picture, let seconds, let orientation):
+                        self.sink.queue.sync {
+                            let way = CGImagePropertyOrientation(rawValue: orientation) ?? .up
+                            self.pictureFromStream(picture, seconds, way, part: nil, detail: "ReplayKit", from: nil)
+                        }
+                    case .audio(let audio): self.sound.push(audio)
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.broadcast === peer else { return }
+                    self.fail(CaptureFailure(self.step.rawValue, error, source: "broadcast"))
+                }
+            }
+        }
     }
 
     private func leavePicker() {
@@ -121,6 +218,7 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
 
     private func begin(_ filter: SCContentFilter) {
         guard done != nil, stream == nil else { return } // Let go of, or chosen twice.
+        closeListener()
         attempt.details["selectedMs"] = attempt.elapsed()
         attempt.details["style"] = filter.style.rawValue
         step = .stream
@@ -183,18 +281,24 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
         guard type == .screen, sample.isValid, sample.presentationTimeStamp.isNumeric, let picture = sample.imageBuffer else { return }
         let rows = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]], info = rows?.first ?? [:]
         let way = (info[.videoOrientation] as? NSNumber).flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
+        let points = (info[.contentRect] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+        let part = Picture.part(points, (info[.scaleFactor] as? NSNumber)?.doubleValue, CVPixelBufferGetWidth(picture), CVPixelBufferGetHeight(picture))
+        pictureFromStream(picture, sample.presentationTimeStamp.seconds, way, part: part,
+            detail: "content \(info[.contentRect] ?? "-"), scale \(info[.scaleFactor] ?? "-"), content scale \(info[.contentScale] ?? "-")", from: stream)
+    }
+
+    private func pictureFromStream(_ picture: CVPixelBuffer, _ seconds: Double, _ way: CGImagePropertyOrientation,
+                                   part: CGRect?, detail: @autoclosure () -> String, from stream: SCStream?) {
         // By the name's own meaning left and right would be the other way round. Those who show ReplayKit's pictures, which say it in the same words, found this.
         // Not yet seen on a device with ScreenCaptureKit.
         let turn: RTCVideoRotation = switch way { case .left, .leftMirrored: ._90; case .down, .downMirrored: ._180; case .right, .rightMirrored: ._270; default: ._0 }
-        let points = (info[.contentRect] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
-        let part = Picture.part(points, (info[.scaleFactor] as? NSNumber)?.doubleValue, CVPixelBufferGetWidth(picture), CVPixelBufferGetHeight(picture))
-        let now = sink.push(picture, sample.presentationTimeStamp.seconds, turn, part: part)
+        let now = sink.push(picture, seconds, turn, part: part)
         if now == seen { return }
         seen = now
         let code = CVPixelBufferGetPixelFormatType(picture), letters = String([24, 16, 8, 0].map { Character(UnicodeScalar(UInt8(truncatingIfNeeded: code >> $0))) })
-        let about = "\(letters) \(CVPixelBufferGetWidth(picture))x\(CVPixelBufferGetHeight(picture)), way \(way.rawValue), content \(info[.contentRect] ?? "-"), scale \(info[.scaleFactor] ?? "-"), content scale \(info[.contentScale] ?? "-")"
+        let about = "\(letters) \(CVPixelBufferGetWidth(picture))x\(CVPixelBufferGetHeight(picture)), way \(way.rawValue), \(detail())"
         DispatchQueue.main.async {
-            guard self.stream === stream else { return }
+            guard self.done != nil, self.stream === stream, stream != nil || self.broadcast != nil else { return }
             self.about = about
             if self.size == .zero { self.attempt.details["firstPictureMs"] = self.attempt.elapsed() }
             self.size = now

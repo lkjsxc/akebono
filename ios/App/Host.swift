@@ -14,6 +14,7 @@ final class Host: ObservableObject, SessionHost {
     @Published private(set) var sharing = false
     /// Waiting for the system picker, the stream or its first picture.
     @Published private(set) var starting = false
+    @Published private(set) var broadcastExtensionID: String?
     @Published private(set) var problem: String?
     @Published private(set) var connected: [Viewer] = []
     @Published private(set) var asking: String?
@@ -120,8 +121,10 @@ final class Host: ObservableObject, SessionHost {
         let foreground = UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
         screen.start { [weak self, weak screen] result in
             guard let self, let screen, self.screen === screen else { return }
-            self.starting = false
             switch result {
+            case .offerBroadcast(let id):
+                self.broadcastExtensionID = id
+                return
             case .started: self.sharing = true
             case .ended(let failure):
                 let message = failure.error.map { t(self.sharing ? "share_ended" : "share_failed", $0.localizedDescription) } ?? t("share_none")
@@ -133,6 +136,8 @@ final class Host: ObservableObject, SessionHost {
                 self.sharing = false
                 self.problem = message
             }
+            self.broadcastExtensionID = nil
+            self.starting = false
             self.refresh()
             guard self.sharing else { return }
             screen.again() // Whoever is here already gets what came before this.
@@ -145,6 +150,7 @@ final class Host: ObservableObject, SessionHost {
         screen?.stop()
         screen = nil
         sharing = false
+        broadcastExtensionID = nil
         starting = false
         refresh()
     }

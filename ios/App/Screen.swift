@@ -1,7 +1,7 @@
 import AVFoundation
 import WebRTC
 
-enum ScreenResult { case started, ended(CaptureFailure) }
+enum ScreenResult { case offerBroadcast(String), started, ended(CaptureFailure) }
 
 /// Where the pictures come from: the screen, or for the simulator, which has no screen to capture, a made-up one.
 protocol Screen: AnyObject {

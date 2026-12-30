@@ -3,11 +3,12 @@ import Foundation
 /// The picker has no presentation callback. Give the person time to decide, then give each asynchronous
 /// step a fresh deadline. The stream can send a picture before its start completion arrives.
 enum CaptureStart: String {
-    case picker, stream, firstPicture, sharing
+    case picker, broadcast, stream, firstPicture, sharing
 
     var seconds: Int? {
         switch self {
         case .picker: 30
+        case .broadcast: 60
         case .stream, .firstPicture: 10
         case .sharing: nil
         }
@@ -49,10 +50,9 @@ struct CaptureFailure {
     }
 }
 
-/// A tap can try both ways of asking for the display. Keep the two clocks separate, including
-/// when the second picker works and there is no connection yet to carry the measurements.
+/// Keep both clocks when the broadcast button follows an unanswered in-app picker.
 struct CaptureAttempt {
-    enum Method: String { case display, present }
+    enum Method: String { case display, broadcast }
     let method: Method
     let start: Double
     var details: JSON
@@ -67,7 +67,7 @@ struct CaptureAttempt {
         Int(((now - start) * 1000).rounded())
     }
 
-    func mayRetry(_ failure: CaptureFailure, foreground: Bool, unsupported: Bool = false) -> Bool {
+    func mayOfferBroadcast(_ failure: CaptureFailure, foreground: Bool, unsupported: Bool = false) -> Bool {
         guard method == .display, foreground, failure.stage == "picker" else { return false }
         return unsupported || failure.source == "deadline" ||
             (failure.error?.domain == NSPOSIXErrorDomain && failure.error?.code == Int(ETIMEDOUT))

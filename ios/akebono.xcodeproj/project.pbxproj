@@ -14,15 +14,61 @@
 		AKE000000000000000000023 = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = WEBRTC.md; path = ../host/licenses/WEBRTC.md; sourceTree = "<group>"; };
 		AKE000000000000000000022 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AKE000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
-		AKE000000000000000000002 = {isa = PBXGroup; children = (AKE000000000000000000006, AKE000000000000000000022, AKE00000000000000000001E, AKE00000000000000000001F, AKE000000000000000000023, AKE000000000000000000003, ); sourceTree = "<group>"; };
-		AKE000000000000000000003 = {isa = PBXGroup; children = (AKE000000000000000000008, ); name = Products; sourceTree = "<group>"; };
+		AKE000000000000000000002 = {isa = PBXGroup; children = (AKE000000000000000000006, AKE000000000000000000030, AKE000000000000000000031, AKE000000000000000000032, AKE000000000000000000022, AKE00000000000000000001E, AKE00000000000000000001F, AKE000000000000000000023, AKE000000000000000000003, ); sourceTree = "<group>"; };
+		AKE000000000000000000003 = {isa = PBXGroup; children = (AKE000000000000000000008, AKE000000000000000000033, ); name = Products; sourceTree = "<group>"; };
 		AKE00000000000000000000A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		AKE00000000000000000000B = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (AKE000000000000000000012, ); runOnlyForDeploymentPostprocessing = 0; };
 		AKE00000000000000000000C = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AKE000000000000000000020, AKE000000000000000000021, AKE000000000000000000024, ); runOnlyForDeploymentPostprocessing = 0; };
-		AKE000000000000000000004 /* akebono */ = {isa = PBXNativeTarget; buildConfigurationList = AKE000000000000000000016; buildPhases = (AKE00000000000000000000A, AKE00000000000000000000B, AKE00000000000000000000C, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (AKE000000000000000000006, ); name = akebono; packageProductDependencies = (AKE000000000000000000011, ); productName = akebono; productReference = AKE000000000000000000008; productType = "com.apple.product-type.application"; };
+		AKE000000000000000000004 /* akebono */ = {isa = PBXNativeTarget; buildConfigurationList = AKE000000000000000000016; buildPhases = (AKE00000000000000000000A, AKE00000000000000000000B, AKE00000000000000000000C, AKE000000000000000000034, ); buildRules = (); dependencies = (AKE000000000000000000035, ); fileSystemSynchronizedGroups = (AKE000000000000000000006, ); name = akebono; packageProductDependencies = (AKE000000000000000000011, ); productName = akebono; productReference = AKE000000000000000000008; productType = "com.apple.product-type.application"; };
+		AKE000000000000000000030 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Upload/SampleHandler.swift; sourceTree = "<group>"; };
+		AKE000000000000000000031 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Upload/Info.plist; sourceTree = "<group>"; };
+		AKE000000000000000000032 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Shared.entitlements; sourceTree = "<group>"; };
+		AKE000000000000000000033 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Upload.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AKE000000000000000000034 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (AKE000000000000000000037, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		AKE000000000000000000035 = {isa = PBXTargetDependency; platformFilter = ios; target = AKE000000000000000000036; targetProxy = AKE000000000000000000038; };
+		AKE000000000000000000036 /* Upload */ = {isa = PBXNativeTarget; buildConfigurationList = AKE000000000000000000039; buildPhases = (AKE00000000000000000003A, ); buildRules = (); dependencies = (); name = Upload; productName = Upload; productReference = AKE000000000000000000033; productType = "com.apple.product-type.app-extension"; };
+		AKE000000000000000000037 = {isa = PBXBuildFile; fileRef = AKE000000000000000000033; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AKE000000000000000000038 = {isa = PBXContainerItemProxy; containerPortal = AKE000000000000000000001; proxyType = 1; remoteGlobalIDString = AKE000000000000000000036; remoteInfo = Upload; };
+		AKE000000000000000000039 = {isa = XCConfigurationList; buildConfigurations = (AKE00000000000000000003E, AKE00000000000000000003F, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		AKE00000000000000000003A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AKE00000000000000000003B, AKE00000000000000000003C, ); runOnlyForDeploymentPostprocessing = 0; };
+		AKE00000000000000000003B = {isa = PBXBuildFile; fileRef = AKE000000000000000000030; };
+		AKE00000000000000000003C = {isa = PBXBuildFile; fileRef = AKE00000000000000000003D; };
+		AKE00000000000000000003D = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Broadcast.swift; sourceTree = SOURCE_ROOT; };
+		AKE00000000000000000003E = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = Upload;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lkjsxc.akebono.Upload;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Upload/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = akebono;
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = Shared.entitlements;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+			};
+			name = Debug;
+		};
+		AKE00000000000000000003F = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = Upload;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lkjsxc.akebono.Upload;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Upload/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = akebono;
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = Shared.entitlements;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+			};
+			name = Release;
+		};
 		AKE000000000000000000010 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/webrtc-sdk/Specs"; requirement = {kind = exactVersion; version = 150.7871.10; }; };
 		AKE000000000000000000011 = {isa = XCSwiftPackageProductDependency; package = AKE000000000000000000010; productName = WebRTC; };
-		AKE000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; }; buildConfigurationList = AKE000000000000000000015; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, ja, Base, ); mainGroup = AKE000000000000000000002; packageReferences = (AKE000000000000000000010, ); preferredProjectObjectVersion = 77; productRefGroup = AKE000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (AKE000000000000000000004, ); };
+		AKE000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; }; buildConfigurationList = AKE000000000000000000015; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, ja, Base, ); mainGroup = AKE000000000000000000002; packageReferences = (AKE000000000000000000010, ); preferredProjectObjectVersion = 77; productRefGroup = AKE000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (AKE000000000000000000004, AKE000000000000000000036, ); };
 		AKE000000000000000000018 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -34,8 +80,8 @@
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				MARKETING_VERSION = 0.6.12;
-				CURRENT_PROJECT_VERSION = 4;
+				MARKETING_VERSION = 0.6.13;
+				CURRENT_PROJECT_VERSION = 5;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				ENABLE_TESTABILITY = YES;
@@ -57,8 +103,8 @@
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				MARKETING_VERSION = 0.6.12;
-				CURRENT_PROJECT_VERSION = 4;
+				MARKETING_VERSION = 0.6.13;
+				CURRENT_PROJECT_VERSION = 5;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
@@ -83,6 +129,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = Shared.entitlements;
 			};
 			name = Debug;
 		};
@@ -101,6 +148,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = Shared.entitlements;
 			};
 			name = Release;
 		};
