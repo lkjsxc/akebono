@@ -75,6 +75,44 @@ final class CaptureTests: XCTestCase {
         XCTAssertNil(step.timeout(waitingFor: .stream))
     }
 
+    func testOnlyTheSharingSourceCanDeliverSound() {
+        let audio = CaptureAudio(), stream = NSObject(), broadcast = NSObject()
+        var heard: [String] = []
+        for source in [stream, broadcast] {
+            audio.receive(from: source) { heard.append("starting") }
+            audio.select(source)
+            audio.receive(from: source === stream ? broadcast : stream) { heard.append("other") }
+            audio.receive(from: source) { heard.append("sharing") }
+            audio.select(nil)
+            audio.receive(from: source) { heard.append("stopped") }
+        }
+        XCTAssertEqual(heard, ["sharing", "sharing"])
+    }
+
+    func testStopWaitsForSoundAlreadyBeingDelivered() {
+        let audio = CaptureAudio(), source = NSObject()
+        let delivering = DispatchSemaphore(value: 0), finish = DispatchSemaphore(value: 0)
+        let stopping = DispatchSemaphore(value: 0), stopped = DispatchSemaphore(value: 0)
+        audio.select(source)
+        DispatchQueue.global().async {
+            audio.receive(from: source) {
+                delivering.signal()
+                _ = finish.wait(timeout: .now() + 5)
+            }
+        }
+        XCTAssertEqual(delivering.wait(timeout: .now() + 2), .success)
+        DispatchQueue.global().async {
+            stopping.signal()
+            audio.select(nil)
+            stopped.signal()
+        }
+        XCTAssertEqual(stopping.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(stopped.wait(timeout: .now() + 0.05), .timedOut)
+        finish.signal()
+        XCTAssertEqual(stopped.wait(timeout: .now() + 2), .success)
+        audio.receive(from: source) { XCTFail("late sound") }
+    }
+
     func testFailureBeforeAnyConnection() throws {
         let previous = Speed.captureFailure
         defer { Speed.captureFailure = previous }

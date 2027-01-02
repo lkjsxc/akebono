@@ -14,6 +14,7 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
     var onChange: () -> Void = {}
     private let sink: Sink, sound: Sound
     private let hearing = DispatchQueue(label: "akebono.sound", qos: .userInteractive)
+    private let audio = CaptureAudio()
     private var stream: SCStream?
     private var step = CaptureStart.picker
     private var observer: PickerObserver?
@@ -60,6 +61,7 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
     }
 
     func stop() {
+        audio.select(nil)
         if done != nil, step != .sharing {
             let cancelled = CaptureFailure("cancelled", CocoaError(.userCancelled), source: "cancel")
             record(cancelled)
@@ -180,7 +182,7 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
                             let way = CGImagePropertyOrientation(rawValue: orientation) ?? .up
                             self.pictureFromStream(picture, seconds, way, part: nil, detail: "ReplayKit", from: nil)
                         }
-                    case .audio(let audio): self.sound.push(audio)
+                    case .audio(let audio): self.audio.receive(from: peer) { self.sound.push(audio) }
                     }
                 }
             } catch {
@@ -241,6 +243,7 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
         attempts.append(attempt.result())
         Speed.captureAttempts = attempts
         done?(.started)
+        if let stream { audio.select(stream) } else { audio.select(broadcast) }
     }
 
     // A callback already queued by the previous presentation must not answer the next one.
@@ -272,7 +275,7 @@ final class Capture: NSObject, Screen, SCStreamDelegate, SCStreamOutput {
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        if type == .audio { return sound.push(sample) }
+        if type == .audio { return audio.receive(from: stream) { sound.push(sample) } }
         guard type == .screen, sample.isValid, sample.presentationTimeStamp.isNumeric, let picture = sample.imageBuffer else { return }
         let rows = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]], info = rows?.first ?? [:]
         let way = (info[.videoOrientation] as? NSNumber).flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up

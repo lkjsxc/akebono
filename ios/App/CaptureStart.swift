@@ -24,6 +24,23 @@ enum CaptureStart: String {
     }
 }
 
+/// One per capture. The system stream and the broadcast reader run off the main queue.
+/// Hold the lock through delivery so Stop also waits for any buffer already in flight.
+final class CaptureAudio: @unchecked Sendable {
+    private let lock = NSLock()
+    private weak var source: AnyObject?
+
+    func select(_ source: AnyObject?) {
+        lock.withLock { self.source = source }
+    }
+
+    func receive(from source: AnyObject, _ deliver: () -> Void) {
+        lock.withLock {
+            if self.source === source { deliver() }
+        }
+    }
+}
+
 struct CaptureFailure {
     let stage: String
     let error: NSError?
