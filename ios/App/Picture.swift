@@ -14,3 +14,21 @@ enum Picture {
         return rect
     }
 }
+
+/// A picture may already be several frame intervals old by the time it arrives.
+struct PictureTime {
+    let captured: Double
+    let arrived: Double
+
+    func repeated(at now: Double) -> Double {
+        captured + max(0, now - arrived)
+    }
+
+    /// WebRTC may drop a picture that follows the previous one faster than the chosen rate.
+    /// Give it two intervals of quiet before retrying, so jitter during motion doesn't trigger repeats.
+    func retryDelay(after previous: PictureTime?, fps: Int) -> Double? {
+        guard let previous, fps > 0 else { return nil }
+        let period = 1 / Double(fps)
+        return captured - previous.captured < period ? max(0.05, 2 * period) : nil
+    }
+}

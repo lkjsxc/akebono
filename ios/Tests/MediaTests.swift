@@ -112,6 +112,24 @@ final class MediaTests: XCTestCase {
         XCTAssertTrue(JSONSerialization.isValidJSONObject(result))
     }
 
+    func testRepeatedPictureKeepsTheCaptureClock() {
+        for delay in [0.040, 0.060] {
+            let picture = PictureTime(captured: 0.5, arrived: 0.5 + delay)
+            let repeatTime = picture.repeated(at: picture.arrived + 0.005)
+            XCTAssertEqual(repeatTime, 0.505, accuracy: 1e-9)
+            XCTAssertLessThan(repeatTime, 31.0 / 60)
+        }
+    }
+
+    func testLastFastPictureGetsAnotherChanceAfterTheFrameLimit() throws {
+        let previous = PictureTime(captured: 40.0 / 60, arrived: 0.7)
+        let last = PictureTime(captured: 41.0 / 60, arrived: 0.72)
+        let delay = try XCTUnwrap(last.retryDelay(after: previous, fps: 30))
+        XCTAssertGreaterThan(last.repeated(at: last.arrived + delay), previous.captured + 1.0 / 30)
+        XCTAssertNil(last.retryDelay(after: nil, fps: 30))
+        XCTAssertNil(last.retryDelay(after: previous, fps: 120))
+    }
+
     func testCaptureAndSourceGapsSpanReadings() {
         let pace = Pace()
         pace.one(10, selected: false, now: 1)

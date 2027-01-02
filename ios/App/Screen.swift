@@ -37,17 +37,26 @@ final class Sink: @unchecked Sendable {
     let queue = DispatchQueue(label: "akebono.screen", qos: .userInteractive)
     let pace = Pace()
     private let source: RTCVideoSource, capturer: RTCVideoCapturer
-    private var last: (RTCCVPixelBuffer, RTCVideoRotation)?, stamp: Int64 = 0
+    private var last: (buffer: RTCCVPixelBuffer, turn: RTCVideoRotation, time: PictureTime)?
+    private var retry: DispatchWorkItem?
+    private var stamp: Int64 = 0
     private(set) var active = false
 
     init(_ source: RTCVideoSource) { self.source = source; capturer = RTCVideoCapturer(delegate: source) }
 
-    func set(active: Bool) { queue.async { self.active = active } }
-    func clear() { queue.async { self.last = nil } }
+    func set(active: Bool) {
+        queue.async {
+            self.active = active
+            if !active { self.retry?.cancel(); self.retry = nil }
+        }
+    }
+
+    func clear() { queue.async { self.retry?.cancel(); self.retry = nil; self.last = nil } }
 
     /// On the queue. `seconds` is when the screen showed it, by the clock that CACurrentMediaTime reads; `turn` is how far a viewer must turn it
     /// clockwise, and `part` where in it the screen is, if not everywhere. Gives the size that viewers see.
     func push(_ picture: CVPixelBuffer, _ seconds: Double, _ turn: RTCVideoRotation, part: CGRect? = nil) -> CGSize {
+        let time = PictureTime(captured: seconds, arrived: CACurrentMediaTime())
         pace.one(seconds, selected: active)
         let whole = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(picture), height: CVPixelBufferGetHeight(picture))
         // Others go to the encoder as they are: WebRTC can cut and scale only these.
@@ -58,13 +67,27 @@ final class Sink: @unchecked Sendable {
         let buffer = cut == whole && scale == 1 ? RTCCVPixelBuffer(pixelBuffer: picture)
             : RTCCVPixelBuffer(pixelBuffer: picture, adaptedWidth: even(cut.width), adaptedHeight: even(cut.height),
                 cropWidth: Int32(cut.width), cropHeight: Int32(cut.height), cropX: Int32(cut.minX), cropY: Int32(cut.minY))
-        last = (buffer, turn)
-        if active { send(buffer, turn, seconds) }
+        retry?.cancel()
+        retry = nil
+        if active {
+            send(buffer, turn, seconds)
+            if let delay = time.retryDelay(after: last?.time, fps: Quality.fps) {
+                let work = DispatchWorkItem { [weak self] in self?.repeatLast() }
+                retry = work
+                queue.asyncAfter(deadline: .now() + delay, execute: work)
+            }
+        }
+        last = (buffer, turn, time)
         let size = CGSize(width: Int(buffer.width), height: Int(buffer.height))
         return turn == ._90 || turn == ._270 ? CGSize(width: size.height, height: size.width) : size
     }
 
-    func again() { queue.async { if self.active, let (last, turn) = self.last { self.send(last, turn, CACurrentMediaTime()) } } }
+    func again() { queue.async { self.repeatLast() } }
+
+    private func repeatLast() {
+        guard active, let last else { return }
+        send(last.buffer, last.turn, last.time.repeated(at: CACurrentMediaTime()))
+    }
 
     private func send(_ picture: RTCCVPixelBuffer, _ turn: RTCVideoRotation, _ seconds: Double) {
         // Never back in time: a repeated picture may have been stamped after one still on its way.
